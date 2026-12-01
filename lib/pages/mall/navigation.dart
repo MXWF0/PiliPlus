@@ -43,7 +43,11 @@ enum MallTicketDestination {
     '票务收藏',
     'https://mall.bilibili.com/neul-next/ticket/collection.html?noTitleBar=1',
   ),
-  order('订单中心', 'https://mall.bilibili.com/orderlist.html?noTitleBar=1');
+  electronicTicket(
+    '电子票',
+    // Ticket detail needs an order ID. Start at the official order picker.
+    'https://mall.bilibili.com/orderlist.html?noTitleBar=1',
+  );
 
   const MallTicketDestination(this.label, this.url);
   final String label;
@@ -60,6 +64,7 @@ enum MallPageKind {
   ticketMovie('电影'),
   ticketCollection('票务收藏'),
   ticketOrder('订单中心'),
+  receiving('待收货'),
   webTicket('电子票'),
   orderDetail('订单详情'),
   account('商城账户'),
@@ -73,6 +78,26 @@ enum MallPageKind {
 }
 
 abstract final class MallNavigation {
+  static const maxSecondaryDepth = 2;
+  static final ticketOrders = Uri.parse(
+    MallTicketDestination.electronicTicket.url,
+  );
+
+  static bool supportsTicketHighlight(MallPageKind? kind) => const {
+    MallPageKind.webTicket,
+    MallPageKind.ticketOrder,
+    MallPageKind.orderDetail,
+  }.contains(kind);
+
+  static bool refreshAfterSessionChange(Uri uri) =>
+      MallDestination.fromUri(uri) != null ||
+      const {
+        MallPageKind.ticketOrder,
+        MallPageKind.receiving,
+        MallPageKind.ticketCollection,
+        MallPageKind.webTicket,
+      }.contains(pageKind(uri));
+
   static const mallTicketDetails = {
     '/neul-next/ticket-renovation/detail.html',
     '/neul-next/ticket/detail.html',
@@ -82,10 +107,14 @@ abstract final class MallNavigation {
   static MallPageKind? pageKind(Uri uri) {
     if (!isOfficial(uri)) return null;
     if (uri.host == 'service.bilibili.com') return MallPageKind.service;
+    final path = uri.path.toLowerCase();
     if ((uri.host == 'show.bilibili.com' &&
-            uri.path == '/m/platform/eticket.html') ||
+            path == '/m/platform/eticket.html') ||
         (uri.host == 'mall.bilibili.com' &&
-            uri.path == '/neul-next/ticket/eTicket.html')) {
+            const {
+              '/neul-next/ticket/eticket.html',
+              '/mall-dayu/neul-next/ticket/eticket.html',
+            }.contains(path))) {
       return MallPageKind.webTicket;
     }
     if (isTicketActivity(uri)) return MallPageKind.ticketActivity;
@@ -97,7 +126,7 @@ abstract final class MallNavigation {
       if (uri.path == '/neul-next/ticket/collection.html') {
         return MallPageKind.ticketCollection;
       }
-      if (uri.path == '/orderlist.html') return MallPageKind.ticketOrder;
+      if (uri.path == '/orderlist.html') return _orderListKind(uri);
       if (uri.path == '/orderdetail.html') return MallPageKind.orderDetail;
       if (uri.path == '/addresslist.html') return MallPageKind.address;
       if (uri.path == '/couponlist.html') return MallPageKind.coupon;
@@ -111,22 +140,71 @@ abstract final class MallNavigation {
     }.contains(uri.path)) {
       return MallPageKind.catalog;
     }
-    if (uri.path == '/neul-next/index.html' &&
-        uri.queryParameters['page'] == 'flow_searchResult') {
-      return MallPageKind.search;
-    }
-    if (uri.path == '/neul/index.html') {
-      return switch (uri.queryParameters['page']) {
+    if (uri.path == '/neul/index.html' || uri.path == '/neul-next/index.html') {
+      return switch (uri.queryParameters['page']?.toLowerCase()) {
         'mall_cart' => MallPageKind.cart,
         'box_me' => MallPageKind.account,
+        'flow_searchresult' => MallPageKind.search,
         'aftersale_list' ||
-        'aftersale_listRefund' ||
-        'aftersale_aftersaleList' => MallPageKind.aftersale,
+        'aftersale_listrefund' ||
+        'aftersale_aftersalelist' ||
+        'aftersale_detail' ||
+        'aftersale_detailrefund' => MallPageKind.aftersale,
+        'order_list' ||
+        'mall_orderlist' ||
+        'ticket_orderlist' => _orderListKind(uri),
+        'order_detail' ||
+        'mall_orderdetail' ||
+        'ticket_orderdetail' => MallPageKind.orderDetail,
+        'address_list' || 'mall_addresslist' => MallPageKind.address,
+        'ticket_eticket' => MallPageKind.webTicket,
         _ => null,
       };
     }
     return null;
   }
+
+  static MallPageKind _orderListKind(Uri uri) =>
+      (uri.queryParameters['hashstatus'] ?? uri.queryParameters['status']) ==
+          '3'
+      ? MallPageKind.receiving
+      : MallPageKind.ticketOrder;
+
+  static bool isGenericLanding(Uri uri) =>
+      isOfficial(uri) &&
+      uri.host == 'mall.bilibili.com' &&
+      uri.path == '/neul-next/index.html' &&
+      (uri.queryParameters['page']?.isEmpty ?? true);
+
+  static String? webFamily(MallPageKind? kind) => switch (kind) {
+    .ticketOrder => 'ticket-order',
+    .receiving => 'receiving',
+    .orderDetail => 'order-detail',
+    .aftersale => 'aftersale',
+    .address => 'address',
+    .webTicket => 'ticket-web',
+    .coupon => 'coupon',
+    _ => null,
+  };
+
+  static Uri? shareLink(Uri uri) => switch (pageKind(uri)) {
+    .product =>
+      uri
+          .replace(
+            queryParameters: {
+              'page': ?uri.queryParameters['page'],
+              'itemsId': uri.queryParameters['itemsId']!,
+            },
+          )
+          .removeFragment(),
+    .ticketDetail =>
+      uri
+          .replace(
+            queryParameters: {'id': uri.queryParameters['id']!},
+          )
+          .removeFragment(),
+    _ => null,
+  };
 
   static bool isTicketActivity(Uri uri) =>
       isOfficial(uri) &&
@@ -155,10 +233,12 @@ abstract final class MallNavigation {
   static bool opensSecondary(Uri current, Uri target) {
     final from = pageKind(current);
     final to = pageKind(target);
+    const orderLists = {MallPageKind.ticketOrder, MallPageKind.receiving};
     return to != null &&
         to != MallPageKind.account &&
         to != from &&
-        !(from == MallPageKind.ticketOrder && to == MallPageKind.orderDetail);
+        !(orderLists.contains(from) &&
+            (orderLists.contains(to) || to == MallPageKind.orderDetail));
   }
 
   static bool isProductDetail(Uri uri) =>
@@ -172,6 +252,7 @@ abstract final class MallNavigation {
   static bool isOfficial(Uri uri) =>
       uri.scheme == 'https' &&
       uri.port == 443 &&
+      uri.userInfo.isEmpty &&
       (const {
             'mall.bilibili.com',
             'show.bilibili.com',
@@ -212,5 +293,16 @@ abstract final class MallNavigation {
       );
     }
     return uri;
+  }
+
+  static Uri accountNavigation(Uri target) {
+    if (pageKind(target) == MallPageKind.webTicket &&
+        target.queryParameters.keys.every(
+          (key) => key == 'page' || key == 'noTitleBar',
+        ) &&
+        (!target.hasFragment || target.fragment == 'noReffer=true')) {
+      return ticketOrders;
+    }
+    return target;
   }
 }

@@ -1,4 +1,4 @@
-import 'package:get/get.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:material_ui/material_ui.dart';
 
 class MultiSelectDialog<T> extends StatefulWidget {
@@ -29,12 +29,10 @@ class _MultiSelectDialogState<T> extends State<MultiSelectDialog<T>> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return AlertDialog(
-      clipBehavior: Clip.hardEdge,
+    return WeekoDialog(
       title: Text(widget.title),
-      contentPadding: const EdgeInsets.only(top: 12),
-      content: Material(
-        type: .transparency,
+      contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      content: WeekoCard(
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -62,22 +60,10 @@ class _MultiSelectDialogState<T> extends State<MultiSelectDialog<T>> {
           ),
         ),
       ),
-      actionsPadding: const EdgeInsets.only(left: 16, right: 16, bottom: 12),
-      actions: [
-        TextButton(
-          onPressed: Get.back,
-          child: Text(
-            '取消',
-            style: TextStyle(
-              color: theme.colorScheme.outline,
-            ),
-          ),
-        ),
-        TextButton(
-          onPressed: () => Get.back(result: _tempValues),
-          child: const Text('确定'),
-        ),
-      ],
+      actions: WeekoActionRow(
+        onCancel: () => Navigator.of(context).pop(),
+        onConfirm: () => Navigator.of(context).pop(_tempValues),
+      ),
     );
   }
 }

@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:PiliPlus/http/dynamics.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/dynamic/dynamics_type.dart';
+import 'package:PiliPlus/models/common/dynamic/up_panel_position.dart';
 import 'package:PiliPlus/models/dynamics/up.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
 import 'package:PiliPlus/pages/common/common_data_controller.dart';
 import 'package:PiliPlus/pages/dynamics_tab/controller.dart';
 import 'package:PiliPlus/services/account_service.dart';
@@ -27,10 +29,13 @@ class DynamicsController
   late bool _isEnd = false;
   Set<UpItem>? _cacheUpList;
   late int hostMid = -1, currentMid = -1;
-  late bool showLiveUp = Pref.expandDynLivePanel;
-  late final _showAllUp = Pref.dynamicsShowAllFollowedUp;
+  late bool showLiveUp = _expandLiveUp;
+  late bool _expandLiveUp = Pref.expandDynLivePanel;
+  late bool _showAllUp = Pref.dynamicsShowAllFollowedUp;
+  bool _reloadAfterFetch = false;
+  final _feeds = MxConfigBus.instance.revision(.feeds);
 
-  final upPanelPosition = Pref.upPanelPosition;
+  UpPanelPosition get upPanelPosition => Pref.upPanelPosition;
 
   @override
   final AccountService accountService = Get.find<AccountService>();
@@ -53,7 +58,22 @@ class DynamicsController
       length: DynamicsTabType.values.length,
       initialIndex: Pref.defaultDynamicTypeIndex,
     );
+    _feeds.addListener(_refreshFeedPreferences);
     queryData();
+  }
+
+  void _refreshFeedPreferences() {
+    final expanded = Pref.expandDynLivePanel;
+    if (expanded != _expandLiveUp) {
+      showLiveUp = _expandLiveUp = expanded;
+    }
+    if (_showAllUp == Pref.dynamicsShowAllFollowedUp) return;
+    if (isLoading) {
+      _reloadAfterFetch = true;
+    } else {
+      _showAllUp = Pref.dynamicsShowAllFollowedUp;
+      unawaited(singleRefresh());
+    }
   }
 
   void _jumpToTab(int mid) {
@@ -143,6 +163,7 @@ class DynamicsController
 
   @override
   void onClose() {
+    _feeds.removeListener(_refreshFeedPreferences);
     tabController.dispose();
     super.onClose();
   }
@@ -168,9 +189,13 @@ class DynamicsController
   }
 
   @override
-  Future<void> queryData([bool isRefresh = true]) {
-    if (!isRefresh && _isEnd) return Future.value();
-    return super.queryData(isRefresh);
+  Future<void> queryData([bool isRefresh = true]) async {
+    if (isLoading || !isRefresh && _isEnd) return;
+    await super.queryData(isRefresh);
+    if (_reloadAfterFetch && !isClosed) {
+      _reloadAfterFetch = false;
+      _refreshFeedPreferences();
+    }
   }
 
   @override

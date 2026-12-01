@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/list_body.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
@@ -5,6 +6,7 @@ import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
+import 'package:PiliPlus/common/widgets/motion/cover_motion.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -17,6 +19,7 @@ import 'package:PiliPlus/pages/dynamics_repost/view.dart';
 import 'package:PiliPlus/pages/fav_detail/controller.dart';
 import 'package:PiliPlus/pages/fav_detail/widget/fav_video_card.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
+import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
 import 'package:PiliPlus/utils/share_utils.dart';
@@ -39,11 +42,21 @@ class _FavDetailPageState extends State<FavDetailPage>
   @override
   late final FavDetailController controller;
   late String mediaId;
+  late final CoverTransitionData? _folderCover;
+  late final FavFolderInfo? _openingFolder;
 
   @override
   void initState() {
     super.initState();
     mediaId = Get.parameters['mediaId']!;
+    _folderCover = switch (Get.arguments) {
+      {'coverTransition': final CoverTransitionData cover} => cover,
+      _ => null,
+    };
+    _openingFolder = switch (Get.arguments) {
+      {'folder': final FavFolderInfo folder} => folder,
+      _ => null,
+    };
     controller = Get.put(
       FavDetailController(),
       tag: Utils.makeHeroTag(mediaId),
@@ -67,6 +80,10 @@ class _FavDetailPageState extends State<FavDetailPage>
             }
           },
           child: SimpleScaffold(
+            backgroundColor:
+                _folderCover != null && !MediaQuery.disableAnimationsOf(context)
+                ? Colors.transparent
+                : null,
             fab: Padding(
               padding: .only(
                 right: kFloatingActionButtonMargin + padding.right,
@@ -355,6 +372,40 @@ class _FavDetailPageState extends State<FavDetailPage>
     ];
   }
 
+  Widget _buildFolderCover(BuildContext context, FavFolderInfo folder) {
+    final data = _folderCover;
+    final settings = context
+        .dependOnInheritedWidgetOfExactType<FlexibleSpaceBarSettings>()!;
+    final fullyVisible = settings.currentExtent >= settings.maxExtent - 6;
+    final opening = _openingFolder;
+    final sameCover =
+        data != null &&
+        opening != null &&
+        (folder.id == 0 || folder.cover.http2https == opening.cover.http2https);
+    return HeroMode(
+      enabled:
+          fullyVisible &&
+          !MediaQuery.disableAnimationsOf(context) &&
+          (_openingFolder == null || sameCover),
+      child: Hero(
+        tag: controller.heroTag,
+        curve: CoverTransitionData.motionCurve,
+        transitionOnUserGestures: true,
+        flightShuttleBuilder: data == null
+            ? null
+            : (_, _, _, _, _) =>
+                  CoverVisual(data: data, radius: Style.mdRadius),
+        child: SizedBox(
+          width: 176,
+          height: 110,
+          child: sameCover
+              ? CoverVisual(data: data, radius: Style.mdRadius)
+              : NetworkImgLayer(src: folder.cover, width: 176, height: 110),
+        ),
+      ),
+    );
+  }
+
   Widget _flexibleSpace(ThemeData theme) {
     final style = TextStyle(
       height: 1,
@@ -381,13 +432,9 @@ class _FavDetailPageState extends State<FavDetailPage>
                   Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      Hero(
-                        tag: controller.heroTag,
-                        child: NetworkImgLayer(
-                          width: 176,
-                          height: 110,
-                          src: folderInfo.cover,
-                        ),
+                      Builder(
+                        builder: (context) =>
+                            _buildFolderCover(context, folderInfo),
                       ),
                       Positioned(
                         right: 6,

@@ -13,7 +13,7 @@ class GlobalData {
 
   Set<int> blackMids = Pref.blackMids;
 
-  bool dynamicsWaterfallFlow = Pref.dynamicsWaterfallFlow;
+  bool get dynamicsWaterfallFlow => Pref.dynamicsWaterfallFlow;
 
   bool showMedal = Pref.showMedal;
 

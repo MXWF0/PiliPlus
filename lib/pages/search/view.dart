@@ -1,13 +1,15 @@
 import 'dart:convert';
 
+import 'package:PiliPlus/common/widgets/advanced_materials.dart';
 import 'package:PiliPlus/common/widgets/dialog/export_import.dart';
 import 'package:PiliPlus/common/widgets/disabled_icon.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
-import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/sliver_wrap.dart';
 import 'package:PiliPlus/common/widgets/view_insets_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/search/search_rcmd/data.dart';
+import 'package:PiliPlus/mx/design/mx_floating_island.dart';
+import 'package:PiliPlus/mx/design/mx_progressive_app_bar.dart';
 import 'package:PiliPlus/pages/search/controller.dart';
 import 'package:PiliPlus/pages/search/widgets/hot_keyword.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
@@ -38,12 +40,18 @@ class _SearchPageState extends State<SearchPage> {
     _ => null,
   };
   bool get _expandsFromHome => _expansion != null;
-  Animation<double>? _entrance;
+  bool _bodyReady = false;
 
   @override
   void initState() {
     super.initState();
     _searchController = Get.put(SSearchController(_tag), tag: _tag);
+    // Let the search field take focus before laying out the history and feeds.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _expandsFromHome) {
+        setState(() => _bodyReady = true);
+      }
+    });
   }
 
   @override
@@ -52,164 +60,209 @@ class _SearchPageState extends State<SearchPage> {
     theme = Theme.of(context);
     padding = MediaQuery.viewPaddingOf(context);
     isPortrait = MediaQuery.isPortraitOf(context);
-    if (_expandsFromHome && _entrance == null) {
-      final animation = _entrance = _route.animation!
-        ..addStatusListener(_focusWhenExpanded);
-      if (animation.isCompleted) {
-        WidgetsBinding.instance.addPostFrameCallback(
-          (_) => _focusWhenExpanded(animation.status),
-        );
-      }
-    }
-  }
-
-  void _focusWhenExpanded(AnimationStatus status) {
-    if (!mounted || status != AnimationStatus.completed) return;
-    _entrance!.removeStatusListener(_focusWhenExpanded);
-    if (_route.isCurrent) _searchController.searchFocusNode.requestFocus();
-  }
-
-  @override
-  void dispose() {
-    _entrance?.removeStatusListener(_focusWhenExpanded);
-    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final trending = _searchController.enableTrending
+    final bodyReady = !_expandsFromHome || _bodyReady;
+    final trending = bodyReady && _searchController.enableTrending
         ? _buildHotSearch()
         : null;
-    final rcmd = _searchController.enableSearchRcmd
+    final rcmd = bodyReady && _searchController.enableSearchRcmd
         ? _buildHotSearch(isTrending: false)
         : null;
     final motion = _expansion?.viewport == MediaQuery.sizeOf(context)
         ? _route.animation
         : null;
+    final canPop = _route.impliesAppBarDismissal;
+    const toolbarReveal = Interval(.40, .66, curve: Curves.easeOut);
 
     return PopScope(
-      canPop: MediaQuery.viewInsetsOf(context).bottom == 0,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _searchController.searchFocusNode.unfocus();
+        if (didPop) _searchController.searchFocusNode.unfocus();
       },
-      child: SimpleScaffold(
+      child: MxProgressiveScaffold(
         backgroundColor: motion == null ? null : Colors.transparent,
-        appBar: _reveal(_buildAppBar(motion), motion, const Interval(.16, .58)),
-        body: _reveal(
-          Padding(
-            padding: .only(left: padding.left, right: padding.right),
-            child: ViewInsetsSafeArea(
-              child: CustomScrollView(
-                slivers: [
-                  if (_searchController.searchSuggestion) _buildSearchSuggest(),
-                  if (isPortrait) ...[
-                    _buildHistory,
-                    ?trending,
-                    ?rcmd,
-                  ] else if (trending != null || rcmd != null)
-                    SliverCrossAxisGroup(
-                      slivers: [
-                        _buildHistory,
-                        SliverMainAxisGroup(slivers: [?trending, ?rcmd]),
-                      ],
-                    )
-                  else
-                    _buildHistory,
-                  SliverPadding(padding: .only(bottom: padding.bottom)),
-                ],
-              ),
-            ),
-          ),
+        automaticallyImplyLeading: false,
+        leadingWidth: canPop ? 60 : null,
+        leading: canPop
+            ? _reveal(
+                const Padding(
+                  padding: EdgeInsetsDirectional.only(start: 12),
+                  child: Center(child: MxBackIsland()),
+                ),
+                motion,
+                toolbarReveal,
+              )
+            : null,
+        titleSpacing: canPop ? 4 : 14,
+        title: _reveal(
+          _buildSearchCapsule(motion),
           motion,
-          const Interval(.14, .4),
+          toolbarReveal,
         ),
+        actions: [
+          _reveal(
+            _buildSearchActions(motion),
+            motion,
+            toolbarReveal,
+          ),
+        ],
+        body: bodyReady
+            ? _reveal(
+                Padding(
+                  padding: .only(left: padding.left, right: padding.right),
+                  child: ViewInsetsSafeArea(
+                    child: CustomScrollView(
+                      slivers: [
+                        SliverPadding(
+                          padding: EdgeInsets.only(
+                            top: MxProgressiveScaffold.topInsetOf(context) + 4,
+                          ),
+                        ),
+                        if (_searchController.searchSuggestion)
+                          _buildSearchSuggest(),
+                        if (isPortrait) ...[
+                          _buildHistory,
+                          ?trending,
+                          ?rcmd,
+                        ] else if (trending != null || rcmd != null)
+                          SliverCrossAxisGroup(
+                            slivers: [
+                              _buildHistory,
+                              SliverMainAxisGroup(slivers: [?trending, ?rcmd]),
+                            ],
+                          )
+                        else
+                          _buildHistory,
+                        SliverPadding(padding: .only(bottom: padding.bottom)),
+                      ],
+                    ),
+                  ),
+                ),
+                motion,
+                const Interval(.46, .88, curve: Curves.easeOut),
+              )
+            : const SizedBox.shrink(),
       ),
     );
   }
 
-  Widget _reveal(Widget child, Animation<double>? motion, Interval interval) =>
+  Widget _reveal(Widget child, Animation<double>? motion, Curve curve) =>
       motion == null
       ? child
       : FadeTransition(
-          opacity: motion.drive(CurveTween(curve: interval)),
+          opacity: motion.drive(CurveTween(curve: curve)),
           child: child,
         );
 
   // The route paints the traveling hint and magnifier. Keep their real widgets
   // laid out so the painter can use the exact landing positions.
-  Widget _afterExpansion(Widget child, Animation<double>? motion) =>
-      motion == null
-      ? child
-      : AnimatedBuilder(
-          animation: motion,
-          child: child,
-          builder: (context, child) => Opacity(
-            opacity: motion.isCompleted ? 1 : 0,
-            child: child,
-          ),
-        );
+  Widget _afterExpansion(Widget child, Animation<double>? motion) => _reveal(
+    child,
+    motion,
+    SearchExpansionTransitionsBuilder.fieldHandoff,
+  );
 
-  Widget _buildAppBar(Animation<double>? motion) => AppBar(
-    shape: Border(
-      bottom: BorderSide(
-        color: theme.dividerColor.withValues(alpha: 0.08),
-        width: 1,
+  Widget _buildSearchCapsule(Animation<double>? motion) {
+    final colors = theme.colorScheme;
+    final glass = AdvancedMaterials.isEnabled(context);
+    final isDark = colors.brightness == Brightness.dark;
+    final capsuleColor = Color.alphaBlend(
+      colors.onSurface.withValues(alpha: isDark ? .13 : .075),
+      glass ? AdvancedMaterials.tint(colors) : colors.surface,
+    );
+    return Container(
+      height: 42,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.only(left: 14, right: 4),
+      decoration: BoxDecoration(
+        color: capsuleColor,
+        borderRadius: const BorderRadius.all(Radius.circular(21)),
+        border: Border.fromBorderSide(
+          glass
+              ? AdvancedMaterials.glassBorderSide(colors.brightness)
+              : BorderSide(
+                  color: colors.outlineVariant.withValues(alpha: 0.30),
+                  width: 0.8,
+                ),
+        ),
       ),
-    ),
-    actions: [
+      child: Row(
+        children: [
+          Expanded(
+            child: _afterExpansion(
+              TextField(
+                key: _expansion?.fieldKey,
+                autofocus: true,
+                focusNode: _searchController.searchFocusNode,
+                controller: _searchController.controller,
+                textInputAction: TextInputAction.search,
+                onChanged: _searchController.onChange,
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintStyle: TextStyle(color: colors.onSurface),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                  hintText: _expandsFromHome
+                      ? null
+                      : _searchController.hintText ?? '搜索',
+                  hint: _expandsFromHome
+                      ? Text(
+                          _searchController.hintText ?? '搜索',
+                          key: _expansion!.hintKey,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        )
+                      : null,
+                  border: InputBorder.none,
+                ),
+                onSubmitted: (value) => _searchController.submit(),
+              ),
+              motion,
+            ),
+          ),
+          IconButton(
+            tooltip: '清空',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+            iconSize: 18,
+            icon: const Icon(Icons.clear),
+            onPressed: _searchController.onClear,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSearchActions(Animation<double>? motion) => Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: 6,
+    children: [
       Obx(
         () => _searchController.showUidBtn.value
-            ? IconButton(
+            ? MxCircleIsland(
+                size: 38,
                 tooltip: 'UID搜索用户',
-                icon: const Icon(Icons.person_outline, size: 22),
+                icon: const Icon(Icons.person_outline, size: 19),
                 onPressed: () => Get.toNamed(
                   '/member?mid=${_searchController.controller.text}',
                 ),
               )
             : const SizedBox.shrink(),
       ),
-      IconButton(
-        tooltip: '清空',
-        icon: const Icon(Icons.clear, size: 22),
-        onPressed: _searchController.onClear,
-      ),
-      IconButton(
+      MxCircleIsland(
+        size: 38,
         tooltip: '搜索',
+        foregroundColor: theme.colorScheme.primary,
         onPressed: _searchController.submit,
-        icon: _afterExpansion(
-          Icon(Icons.search, key: _expansion?.submitIconKey, size: 22),
+        icon: _reveal(
+          Icon(Icons.search, key: _expansion?.submitIconKey, size: 20),
           motion,
+          SearchExpansionTransitionsBuilder.iconHandoff,
         ),
       ),
-      const SizedBox(width: 10),
+      const SizedBox(width: 6),
     ],
-    title: _afterExpansion(
-      TextField(
-        key: _expansion?.fieldKey,
-        autofocus: !_expandsFromHome,
-        focusNode: _searchController.searchFocusNode,
-        controller: _searchController.controller,
-        textInputAction: TextInputAction.search,
-        onChanged: _searchController.onChange,
-        decoration: InputDecoration(
-          visualDensity: .standard,
-          hintText: _expandsFromHome
-              ? null
-              : _searchController.hintText ?? '搜索',
-          hint: _expandsFromHome
-              ? Text(
-                  _searchController.hintText ?? '搜索',
-                  key: _expansion!.hintKey,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                )
-              : null,
-          border: InputBorder.none,
-        ),
-        onSubmitted: (value) => _searchController.submit(),
-      ),
-      motion,
-    ),
   );
 
   Widget _buildSearchSuggest() {

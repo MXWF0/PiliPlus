@@ -9,11 +9,15 @@ import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show tabBarScrollPhysics;
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/history/list.dart';
+import 'package:PiliPlus/mx/design/mx_floating_island.dart';
+import 'package:PiliPlus/mx/design/mx_popover_menu.dart';
+import 'package:PiliPlus/mx/design/mx_progressive_app_bar.dart';
 import 'package:PiliPlus/pages/history/base_controller.dart';
 import 'package:PiliPlus/pages/history/controller.dart';
 import 'package:PiliPlus/pages/history/widgets/item.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:PiliPlus/utils/grid.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -29,6 +33,7 @@ class HistoryPage extends StatefulWidget {
 class _HistoryPageState extends State<HistoryPage>
     with AutomaticKeepAliveClientMixin, GridMixin {
   late final HistoryController _historyController;
+  final ValueNotifier<double> _headerProgress = ValueNotifier(0.0);
 
   @override
   void initState() {
@@ -51,8 +56,22 @@ class _HistoryPageState extends State<HistoryPage>
     return _historyController;
   }
 
+  bool _onHeaderScroll(ScrollNotification notification) {
+    if (widget.type == null &&
+        _historyController.tabs.isEmpty &&
+        notification.depth == 0 &&
+        notification.metrics.axis == Axis.vertical) {
+      final next = (notification.metrics.pixels / 32.0).clamp(0.0, 1.0);
+      if ((_headerProgress.value - next).abs() > 0.002) {
+        _headerProgress.value = next;
+      }
+    }
+    return false;
+  }
+
   @override
   void dispose() {
+    _headerProgress.dispose();
     Get.delete<HistoryBaseController>();
     super.dispose();
   }
@@ -67,6 +86,16 @@ class _HistoryPageState extends State<HistoryPage>
         physics: const AlwaysScrollableScrollPhysics(),
         controller: _historyController.scrollController,
         slivers: [
+          if (widget.type == null)
+            Obx(
+              () => SliverPadding(
+                padding: EdgeInsets.only(
+                  top: _historyController.tabs.isEmpty
+                      ? MxProgressiveScaffold.topInsetOf(context)
+                      : 0,
+                ),
+              ),
+            ),
           SliverPadding(
             padding: EdgeInsets.only(
               top: 7,
@@ -94,59 +123,86 @@ class _HistoryPageState extends State<HistoryPage>
             }
           },
           child: SimpleScaffold(
-            appBar: MultiSelectAppBarWidget(
-              visible: enableMultiSelect,
-              ctr: currCtr(),
-              child: _buildAppBar,
+            extendBodyBehindAppBar: true,
+            appBar: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  bottom: -28,
+                  child: IgnorePointer(
+                    child: MxProgressiveBlurBackdrop(
+                      progressListenable: _headerProgress,
+                    ),
+                  ),
+                ),
+                MultiSelectAppBarWidget(
+                  visible: enableMultiSelect,
+                  ctr: currCtr(),
+                  child: _buildAppBar,
+                ),
+              ],
             ),
-            body: Padding(
-              padding: .only(left: padding.left, right: padding.right),
+            body: NotificationListener<ScrollNotification>(
+              onNotification: _onHeaderScroll,
               child: Obx(() {
                 final tabs = _historyController.tabs;
                 if (tabs.isEmpty) {
-                  return child;
+                  return Padding(
+                    padding: .only(left: padding.left, right: padding.right),
+                    child: child,
+                  );
                 }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ?_buildPauseTip,
-                    TabBar(
-                      controller: _historyController.tabController,
-                      onTap: (index) {
-                        if (!_historyController
-                            .tabController!
-                            .indexIsChanging) {
-                          currCtr().scrollController.animToTop();
-                        } else {
-                          if (enableMultiSelect) {
-                            currCtr(
-                              _historyController.tabController!.previousIndex,
-                            ).handleSelect();
-                          }
-                        }
-                      },
-                      tabs: [
-                        const Tab(text: '全部'),
-                        ...tabs.map((item) => Tab(text: item.name)),
-                      ],
-                    ),
-                    Expanded(
-                      child: TabBarView(
-                        physics: enableMultiSelect
-                            ? const NeverScrollableScrollPhysics()
-                            : tabBarScrollPhysics,
+                return Padding(
+                  padding: .only(
+                    top: MxProgressiveScaffold.topInsetOf(context),
+                    left: padding.left,
+                    right: padding.right,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ?_buildPauseTip,
+                      TabBar(
                         controller: _historyController.tabController,
-                        horizontalDragGestureRecognizer:
-                            CustomHorizontalDragGestureRecognizer.new,
-                        children: [
-                          KeepAliveWrapper(child: child),
-                          ...tabs.map(
-                            (item) => HistoryPage(type: item.type),
-                          ),
+                        onTap: (index) {
+                          if (!_historyController
+                              .tabController!
+                              .indexIsChanging) {
+                            currCtr().scrollController.animToTop();
+                          } else {
+                            if (enableMultiSelect) {
+                              currCtr(
+                                _historyController.tabController!.previousIndex,
+                              ).handleSelect();
+                            }
+                          }
+                        },
+                        tabs: [
+                          const Tab(text: '全部'),
+                          ...tabs.map((item) => Tab(text: item.name)),
                         ],
                       ),
-                    ),
-                  ],
+                      Expanded(
+                        child: TabBarView(
+                          physics: enableMultiSelect
+                              ? const NeverScrollableScrollPhysics()
+                              : tabBarScrollPhysics,
+                          controller: _historyController.tabController,
+                          horizontalDragGestureRecognizer:
+                              CustomHorizontalDragGestureRecognizer.new,
+                          children: [
+                            KeepAliveWrapper(child: child),
+                            ...tabs.map(
+                              (item) => HistoryPage(type: item.type),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 );
               }),
             ),
@@ -156,53 +212,97 @@ class _HistoryPageState extends State<HistoryPage>
     );
   }
 
-  AppBar get _buildAppBar => AppBar(
-    title: const Text('观看记录'),
-    actions: [
-      IconButton(
-        tooltip: '搜索',
-        onPressed: () => Get.toNamed('/historySearch'),
-        icon: const Icon(Icons.search_outlined),
-      ),
-      PopupMenuButton(
-        itemBuilder: (_) => [
-          PopupMenuItem(
-            onTap: () => _historyController.baseCtr.onPauseHistory(context),
-            child: Text(
-              !_historyController.baseCtr.pauseStatus.value
-                  ? '暂停观看记录'
-                  : '恢复观看记录',
+  AppBar get _buildAppBar {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final canPop = ModalRoute.of(context)?.impliesAppBarDismissal == true;
+    return AppBar(
+      title: const Text('观看记录'),
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      automaticallyImplyLeading: false,
+      leadingWidth: canPop ? 60 : null,
+      leading: canPop
+          ? const Padding(
+              padding: EdgeInsetsDirectional.only(start: 12),
+              child: Center(child: MxBackIsland()),
+            )
+          : null,
+      titleSpacing: canPop ? null : 16,
+      systemOverlayStyle: isDark
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark,
+      actions: [
+        MxCapsuleIsland(
+          children: [
+            MxIslandAction(
+              tooltip: '搜索',
+              onPressed: () => Get.toNamed('/historySearch'),
+              icon: const Icon(Icons.search_outlined),
             ),
-          ),
-          PopupMenuItem(
-            onTap: () => _historyController.baseCtr.onClearHistory(
-              context,
-              () {
-                _historyController.loadingState.value = const Success(null);
-                if (_historyController.tabController != null) {
-                  for (final item in _historyController.tabs) {
-                    try {
-                      Get.find<HistoryController>(
-                        tag: item.type,
-                      ).loadingState.value = const Success(
-                        null,
-                      );
-                    } catch (_) {}
-                  }
-                }
-              },
+            Builder(
+              builder: (btnContext) => MxIslandAction(
+                tooltip: MaterialLocalizations.of(btnContext).showMenuTooltip,
+                icon: const Icon(Icons.more_vert),
+                onPressed: () {
+                  final paused = _historyController.baseCtr.pauseStatus.value;
+                  showMxPopoverMenu<int>(
+                    context: btnContext,
+                    anchor: mxAnchorFromContext(btnContext),
+                    items: [
+                      MxMenuOption(
+                        value: 0,
+                        label: !paused ? '暂停观看记录' : '恢复观看记录',
+                        leading: Icon(
+                          !paused
+                              ? Icons.pause_circle_outline
+                              : Icons.play_circle_outline,
+                        ),
+                        onTap: () =>
+                            _historyController.baseCtr.onPauseHistory(context),
+                      ),
+                      MxMenuOption(
+                        value: 1,
+                        label: '清空观看记录',
+                        destructive: true,
+                        leading: const Icon(Icons.delete_sweep_outlined),
+                        onTap: () => _historyController.baseCtr.onClearHistory(
+                          context,
+                          () {
+                            _historyController.loadingState.value =
+                                const Success(null);
+                            if (_historyController.tabController != null) {
+                              for (final item in _historyController.tabs) {
+                                try {
+                                  Get.find<HistoryController>(
+                                    tag: item.type,
+                                  ).loadingState.value = const Success(
+                                    null,
+                                  );
+                                } catch (_) {}
+                              }
+                            }
+                          },
+                        ),
+                      ),
+                      MxMenuOption(
+                        value: 2,
+                        label: '删除已看记录',
+                        leading: const Icon(Icons.cleaning_services_outlined),
+                        onTap: currCtr().onDelViewedHistory,
+                      ),
+                    ],
+                  );
+                },
+              ),
             ),
-            child: const Text('清空观看记录'),
-          ),
-          PopupMenuItem(
-            onTap: currCtr().onDelViewedHistory,
-            child: const Text('删除已看记录'),
-          ),
-        ],
-      ),
-      const SizedBox(width: 6),
-    ],
-  );
+          ],
+        ),
+        const SizedBox(width: 14),
+      ],
+    );
+  }
 
   Widget _buildBody(LoadingState<List<HistoryItemModel>?> loadingState) {
     return SliverListBody(

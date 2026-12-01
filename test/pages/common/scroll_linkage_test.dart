@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart' as pili;
+import 'package:PiliPlus/common/widgets/scroll_behavior.dart';
 import 'package:PiliPlus/pages/common/common_page.dart';
 import 'package:PiliPlus/common/widgets/sliver/sliver_floating_header.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
@@ -87,6 +89,38 @@ void main() {
     await temp.delete(recursive: true);
   });
   tearDown(Get.reset);
+
+  testWidgets('pull to refresh still triggers through bouncing physics', (
+    tester,
+  ) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    var refreshes = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        scrollBehavior: const CustomScrollBehavior(),
+        home: Scaffold(
+          body: pili.RefreshIndicator(
+            onRefresh: () async => refreshes++,
+            child: ListView(
+              controller: controller,
+              children: const [Text('短列表')],
+            ),
+          ),
+        ),
+      ),
+    );
+    final drag = await tester.startGesture(const Offset(250, 120));
+    await drag.moveBy(const Offset(0, 25));
+    await drag.moveBy(const Offset(0, 205));
+    await tester.pump();
+    expect(controller.offset, lessThan(0));
+    expect(refreshes, 0);
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(refreshes, 1);
+    expect(controller.offset, closeTo(0, .01));
+  });
 
   testWidgets(
     'floating list headers do not reappear for a small reverse drag',

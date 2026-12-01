@@ -1,3 +1,4 @@
+import 'package:PiliPlus/mx/stats/watch_stats_page.dart';
 import 'package:PiliPlus/pages/article/view.dart';
 import 'package:PiliPlus/pages/article_list/view.dart';
 import 'package:PiliPlus/pages/audio/view.dart';
@@ -80,6 +81,7 @@ class Routes {
     GetPage(name: '/hot', page: () => const HotPage()),
     // 视频详情
     GetPage(name: '/videoV', page: () => const VideoDetailPageV()),
+    GetPage(name: '/watchStats', page: () => const WatchStatsPage()),
     //
     GetPage(name: '/webview', page: () => const WebviewPage()),
     // 设置

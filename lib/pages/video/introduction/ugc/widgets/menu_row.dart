@@ -1,3 +1,5 @@
+import 'package:PiliPlus/common/widgets/g2_shape_border.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -19,47 +21,39 @@ class ActionRowLineItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.of(context);
+    const shape = G2ShapeBorder(radius: WeekoStyle.controlRadius);
+    final fgColor = selectStatus
+        ? colorScheme.primary
+        : colorScheme.onSurfaceVariant;
     return Material(
-      color: selectStatus ? colorScheme.secondaryContainer : null,
-      type: selectStatus ? MaterialType.canvas : MaterialType.transparency,
-      borderRadius: const BorderRadius.all(Radius.circular(30)),
-      child: InkWell(
-        borderRadius: const BorderRadius.all(Radius.circular(30)),
-        onTap: () => {
-          feedBack(),
-          onTap?.call(),
-        },
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(13, 5.5, 13, 4.5),
-          decoration: BoxDecoration(
-            borderRadius: const BorderRadius.all(Radius.circular(30)),
-            border: Border.all(
-              color: selectStatus
-                  ? Colors.transparent
-                  : colorScheme.secondaryContainer,
+      color: selectStatus
+          ? WeekoStyle.accentFill(colorScheme)
+          : WeekoStyle.tonal(
+              colorScheme.surfaceContainerLow,
+              colorScheme.onSurface,
+              .05,
             ),
-          ),
+      shape: shape,
+      clipBehavior: .antiAlias,
+      child: InkWell(
+        customBorder: shape,
+        onTap: () {
+          feedBack();
+          onTap?.call();
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
           child: Row(
             mainAxisSize: MainAxisSize.min,
+            spacing: 4,
             children: [
               if (iconData != null)
-                Icon(
-                  iconData,
-                  size: 13,
-                  color: selectStatus
-                      ? colorScheme.onSecondaryContainer
-                      : colorScheme.outline,
-                )
+                Icon(iconData, size: 14, color: fgColor)
               else
                 ?icon,
               Text(
                 text!,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: selectStatus
-                      ? colorScheme.onSecondaryContainer
-                      : colorScheme.outline,
-                ),
+                style: TextStyle(fontSize: 13, color: fgColor),
               ),
             ],
           ),
@@ -87,20 +81,21 @@ class ActionIconItem extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       child: Material(
-        type: .transparency,
+        color: WeekoStyle.tonal(
+          colorScheme.surfaceContainerLow,
+          colorScheme.onSurface,
+          .05,
+        ),
         shape: const CircleBorder(),
+        clipBehavior: .antiAlias,
         child: InkWell(
           customBorder: const CircleBorder(),
-          onTap: () => {
-            feedBack(),
-            onTap(),
+          onTap: () {
+            feedBack();
+            onTap();
           },
-          child: Container(
-            padding: const .all(5),
-            decoration: BoxDecoration(
-              shape: .circle,
-              border: Border.all(color: colorScheme.secondaryContainer),
-            ),
+          child: Padding(
+            padding: const .all(7),
             child: Icon(
               iconData,
               size: 20,

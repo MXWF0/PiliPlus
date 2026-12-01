@@ -1,11 +1,11 @@
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
-import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/select_mask.dart';
 import 'package:PiliPlus/models_new/download/bili_download_entry_info.dart';
 import 'package:PiliPlus/models_new/download/download_info.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/pages/common/multi_select/base.dart';
 import 'package:PiliPlus/pages/download/page/view.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
@@ -49,18 +49,51 @@ class SeasonInfoItem extends StatelessWidget {
 
     void onLongPress() => enableMultiSelect
         ? null
-        : showDialog(
-            context: context,
-            builder: (context) => SimpleDialog(
-              clipBehavior: Clip.hardEdge,
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              children: [
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    showConfirmDialog(
+        : showWeekoActionSheet(
+            context,
+            title: seasonInfo.title,
+            groups: [
+              WeekoActionGroup(
+                title: '信息与更新',
+                items: [
+                  WeekoActionItem(
+                    leading: const Icon(Icons.subtitles_outlined),
+                    title: '更新弹幕',
+                    onTap: () => updateSeasonDm(season),
+                  ),
+                  WeekoActionItem(
+                    leading: const Icon(Icons.bolt_outlined),
+                    title: '更新片段',
+                    onTap: () => updateSeasonSeg(season),
+                  ),
+                  WeekoActionItem(
+                    leading: const Icon(Icons.video_collection_outlined),
+                    title: '更新合集信息',
+                    onTap: () => updateSeasonSeasonInfo(season),
+                  ),
+                  WeekoActionItem(
+                    leading: const Icon(Icons.tune_rounded),
+                    title: '更新音量均衡',
+                    onTap: () => updateSeasonVolume(season),
+                  ),
+                  WeekoActionItem(
+                    leading: const Icon(Icons.sync_rounded),
+                    title: '更新字幕、分段信息',
+                    onTap: () => updateSeasonPlayInfo(season),
+                  ),
+                ],
+              ),
+              WeekoActionGroup(
+                items: [
+                  WeekoActionItem(
+                    leading: const Icon(Icons.delete_outline),
+                    title: '删除',
+                    destructive: true,
+                    onTap: () => showConfirmDialog(
                       context: context,
                       title: const Text('确定删除？'),
+                      confirmLabel: '删除',
+                      destructive: true,
                       onConfirm: () async {
                         for (final pageInfo in season.pages) {
                           await GStorage.watchProgress.deleteAll(
@@ -71,47 +104,11 @@ class SeasonInfoItem extends StatelessWidget {
                           );
                         }
                       },
-                    );
-                  },
-                  child: const Text('删除'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updateSeasonDm(season);
-                  },
-                  child: const Text('更新弹幕'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updateSeasonSeg(season);
-                  },
-                  child: const Text('更新片段'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updateSeasonSeasonInfo(season);
-                  },
-                  child: const Text('更新合集信息'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updateSeasonVolume(season);
-                  },
-                  child: const Text('更新音量均衡'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updateSeasonPlayInfo(season);
-                  },
-                  child: const Text('更新字幕、分段信息'),
-                ),
-              ],
-            ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           );
 
     return Material(

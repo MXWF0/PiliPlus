@@ -522,6 +522,7 @@ enum DownloadStatus {
   failPlayUrl('获取播放地址失败'),
   pause('暂停中'),
   wait('等待中'),
+  waitWifi('等待 Wi-Fi'),
   ;
 
   final String message;

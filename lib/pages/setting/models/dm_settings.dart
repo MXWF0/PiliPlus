@@ -52,6 +52,20 @@ List<SettingsModel> get dmSettings => [
     setKey: SettingBoxKey.mergeDanmaku,
     defaultVal: false,
   ),
+  const SwitchModel(
+    title: '智能折叠',
+    subtitle: '折叠 8 秒内相似的复读弹幕，显示重复次数',
+    leading: Icon(Icons.filter_alt_outlined),
+    setKey: SettingBoxKey.danmakuSmartFold,
+    defaultVal: false,
+  ),
+  const SwitchModel(
+    title: '精选弹幕',
+    subtitle: '优先显示高赞、高权重、彩色和有信息量的弹幕',
+    leading: Icon(Icons.star_outline),
+    setKey: SettingBoxKey.danmakuFeaturedOnly,
+    defaultVal: false,
+  ),
 ];
 
 void _showDmHeightDialog(BuildContext context, VoidCallback setState) {

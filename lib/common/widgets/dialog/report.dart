@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/radio_widget.dart';
 import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
@@ -65,101 +66,134 @@ Future<void> autoWrapReportDialog(
 
   return showDialog(
     context: context,
-    builder: (context) => AlertDialog(
-      title: title,
-      titlePadding: const .only(left: 22, top: 16, right: 22),
-      contentPadding: const .symmetric(vertical: 5),
-      actionsPadding: const .only(left: 16, right: 16, bottom: 10),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Flexible(
-            child: SingleChildScrollView(
-              child: AnimatedSize(
-                duration: const Duration(milliseconds: 200),
-                child: Builder(
-                  builder: (context) => Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Padding(
-                        padding: .only(left: 22, right: 22, bottom: 5),
-                        child: Text('请选择举报的理由：'),
-                      ),
-                      RadioGroup(
-                        onChanged: (value) {
-                          updateReasonType(value);
-                          (context as Element).markNeedsBuild();
-                        },
-                        groupValue: reasonType,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: options.entries.map((entry) {
-                            return WrapRadioOptionsGroup<int>(
-                              groupTitle: entry.key,
-                              options: entry.value,
-                            );
-                          }).toList(),
-                        ),
-                      ),
-                      if (isWithContent)
+    builder: (dialogContext) {
+      final theme = Theme.of(dialogContext);
+      final colors = theme.colorScheme;
+      return WeekoDialog(
+        title: title,
+        contentPadding: const .only(top: 12, bottom: 8),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Flexible(
+              child: SingleChildScrollView(
+                child: AnimatedSize(
+                  duration: const Duration(milliseconds: 200),
+                  child: Builder(
+                    builder: (innerContext) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
                         Padding(
-                          padding: const .only(left: 22, top: 5, right: 22),
-                          child: TextFormField(
-                            key: key,
-                            minLines: 2,
-                            maxLines: 4,
-                            initialValue: reasonDesc,
-                            autofocus: isContentRequired,
-                            decoration: const InputDecoration(
-                              labelText: '为帮助审核人员更快处理，请补充问题类型和出现位置等详细信息',
-                              border: OutlineInputBorder(),
-                              contentPadding: .all(10),
-                              labelStyle: TextStyle(fontSize: 14),
-                              floatingLabelStyle: TextStyle(fontSize: 14),
-                            ),
-                            onChanged: (value) => reasonDesc = value,
-                            validator: (value) =>
-                                isContentRequired && value.isNullOrEmpty
-                                ? '理由不能为空'
-                                : null,
+                          padding: const .fromLTRB(20, 0, 20, 6),
+                          child: Text(
+                            '请选择举报理由：',
+                            style: WeekoStyle.sectionTitle(innerContext),
                           ),
                         ),
-                    ],
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: WeekoCard(
+                            child: RadioGroup(
+                              onChanged: (value) {
+                                updateReasonType(value);
+                                (innerContext as Element).markNeedsBuild();
+                              },
+                              groupValue: reasonType,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: options.entries.map((entry) {
+                                  return WrapRadioOptionsGroup<int>(
+                                    groupTitle: entry.key,
+                                    options: entry.value,
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (isWithContent)
+                          Padding(
+                            padding: const .fromLTRB(20, 8, 20, 0),
+                            child: TextFormField(
+                              key: key,
+                              minLines: 2,
+                              maxLines: 4,
+                              initialValue: reasonDesc,
+                              autofocus: isContentRequired,
+                              decoration:
+                                  WeekoStyle.field(
+                                    innerContext,
+                                    isContentRequired ? '补充说明（必填）' : '补充说明（选填）',
+                                  ).copyWith(
+                                    hintText: '请补充问题类型和出现位置等详细信息',
+                                    contentPadding: const .all(12),
+                                  ),
+                              onChanged: (value) => reasonDesc = value,
+                              validator: (value) =>
+                                  isContentRequired && value.isNullOrEmpty
+                                  ? '理由不能为空'
+                                  : null,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          if (mid != null)
-            Padding(
-              padding: const EdgeInsets.only(left: 14, top: 6),
-              child: CheckBoxText(
-                text: '拉黑该用户',
-                onChanged: (value) => banUid = value,
+            if (mid != null) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 20, 0),
+                child: CheckBoxText(
+                  text: '拉黑该用户',
+                  onChanged: (value) => banUid = value,
+                ),
               ),
-            ),
-        ],
-      ),
-      actions: [
-        if (mid != null)
-          TextButton(
-            onPressed: () {
-              Get.back();
-              Pref.setBlackMid(mid());
-              onRemove?.call();
-            },
-            child: const Text('本地屏蔽'),
-          ),
-        TextButton(
-          onPressed: Get.back,
-          child: Text(
-            '取消',
-            style: TextStyle(color: ColorScheme.of(context).outline),
-          ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                child: WeekoCard(
+                  radius: WeekoStyle.controlRadius,
+                  child: InkWell(
+                    onTap: () {
+                      Navigator.of(dialogContext).pop();
+                      Pref.setBlackMid(mid());
+                      onRemove?.call();
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        spacing: 8,
+                        children: [
+                          Icon(
+                            Icons.visibility_off_outlined,
+                            size: 18,
+                            color: colors.onSurfaceVariant,
+                          ),
+                          Expanded(
+                            child: Text(
+                              '仅本地屏蔽该用户',
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
-        TextButton(
-          onPressed: () async {
+        actions: WeekoActionRow(
+          cancelLabel: '取消',
+          confirmLabel: '提交举报',
+          destructive: true,
+          onCancel: () => Navigator.of(dialogContext).pop(),
+          onConfirm: () async {
             if (reasonType == null ||
                 (isContentRequired && key.currentState?.validate() != true)) {
               return;
@@ -173,7 +207,9 @@ Future<void> autoWrapReportDialog(
               );
               SmartDialog.dismiss();
               if (res.isSuccess) {
-                Get.back();
+                if (dialogContext.mounted) {
+                  Navigator.of(dialogContext).pop();
+                }
                 SmartDialog.showToast('举报成功');
               } else {
                 res.toast();
@@ -184,10 +220,9 @@ Future<void> autoWrapReportDialog(
               Utils.reportError(e, s);
             }
           },
-          child: const Text('确定'),
         ),
-      ],
-    ),
+      );
+    },
   );
 }
 

@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/mx/setting/grouped_setting_list.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/sponsor_block.dart';
@@ -488,7 +489,11 @@ class _SponsorBlockPageState extends State<SponsorBlockPage> {
           SliverToBoxAdapter(child: _serverStatusItem(theme, titleStyle)),
           dividerL,
           SliverToBoxAdapter(
-            child: _blockLimitItem(theme, titleStyle, subTitleStyle),
+            child: mxSettingTarget(
+              mxSettingRouteTarget(context),
+              'sponsorBlock:配置',
+              _blockLimitItem(theme, titleStyle, subTitleStyle),
+            ),
           ),
           sliverDivider,
           SliverToBoxAdapter(child: _blockToastItem(titleStyle)),

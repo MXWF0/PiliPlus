@@ -1,9 +1,9 @@
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
-import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models_new/sub/sub/list.dart';
+import 'package:PiliPlus/mx/design/mx_progressive_app_bar.dart';
 import 'package:PiliPlus/pages/subscription/controller.dart';
 import 'package:PiliPlus/pages/subscription/widgets/item.dart';
 import 'package:PiliPlus/utils/grid.dart';
@@ -22,13 +22,18 @@ class _SubPageState extends State<SubPage> with GridMixin {
 
   @override
   Widget build(BuildContext context) {
-    return SimpleScaffold(
-      appBar: AppBar(title: const Text('我的订阅')),
+    return MxProgressiveScaffold(
+      title: const Text('我的订阅'),
       body: refreshIndicator(
         onRefresh: _subController.onRefresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
+            SliverPadding(
+              padding: EdgeInsets.only(
+                top: MxProgressiveScaffold.topInsetOf(context),
+              ),
+            ),
             ViewSliverSafeArea(
               sliver: Obx(
                 () => _buildBody(_subController.loadingState.value),

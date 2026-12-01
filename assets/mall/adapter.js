@@ -15,22 +15,33 @@
   }
 
   const isMall = location.origin === 'https://mall.bilibili.com';
-  const aftersaleScope = isMall && window.__piliMallAftersaleRoute === true;
-  const isAftersaleTemplate = () => aftersaleScope &&
-    location.pathname === '/neul-next/index.html' &&
-    !!document.querySelector('.result .tab-title-flex .tab-tilte_creat');
-  const isAccount = () => isMall && location.pathname === '/neul/index.html' &&
-    new URLSearchParams(location.search).get('page') === 'box_me';
+  const routerPaths = new Set(['/neul/index.html', '/neul-next/index.html']);
+  const query = () => new URLSearchParams(location.search);
+  const genericLanding = () => isMall && location.pathname === '/neul-next/index.html' && !query().get('page');
+  const isAccount = () => isMall && routerPaths.has(location.pathname) && query().get('page') === 'box_me';
+  const aftersalePages = new Set(['aftersale_list', 'aftersale_listRefund', 'aftersale_aftersaleList', 'aftersale_detail', 'aftersale_detailRefund']);
+  const receiving = () => (query().get('hashstatus') ?? query().get('status')) === '3';
+  let config = {width: 0, bottom: 0};
+  let landingFamily = null, reportedLanding = null;
   const mallTicketDetails = new Set(['/neul-next/ticket-renovation/detail.html', '/neul-next/ticket/detail.html', '/mall-dayu/neul-next/ticket/detail.html']);
   const isMallTicketDetail = () => mallTicketDetails.has(location.pathname) && !!new URLSearchParams(location.search).get('id');
+  const isElectronicTicket = () => {
+    const path = location.pathname.toLowerCase();
+    return isMall
+      ? ['/neul-next/ticket/eticket.html', '/mall-dayu/neul-next/ticket/eticket.html'].includes(path) ||
+        (routerPaths.has(location.pathname) && query().get('page')?.toLowerCase() === 'ticket_eticket')
+      : path === '/m/platform/eticket.html';
+  };
   const legacyPages = new Set(['/', '/index.html', '/category.html', '/list.html', '/newlist.html', '/detail.html', '/orderlist.html', '/orderdetail.html', '/addresslist.html', '/couponlist.html', '/neul-next/ticket/home.html', '/neul-next/ticket/movieHome.html', '/neul-next/ticket/collection.html', '/neul-next/ticket/eTicket.html']);
-  const neulPages = new Set(['mall_cart', 'box_me', 'aftersale_list', 'aftersale_listRefund', 'aftersale_aftersaleList']);
+  const routerPages = new Set(['mall_cart', 'box_me', 'flow_searchResult', ...aftersalePages]);
   const ticketPages = new Set(['/platform/home.html', '/platform/search.html', '/platform/detail.html', '/m/platform/home.html', '/m/platform/search.html', '/m/platform/detail.html', '/h5/detail.html', '/m/platform/eticket.html']);
-  const recognized = () => isMall ? legacyPages.has(location.pathname) || isMallTicketDetail() || isAftersaleTemplate() ||
-    (location.pathname === '/neul/index.html' && neulPages.has(new URL(location.href).searchParams.get('page'))) ||
-    (location.pathname === '/neul-next/detailuniversal/detail.html' && new URL(location.href).searchParams.get('page') === 'detailuniversal_detail') ||
-    (location.pathname === '/neul-next/index.html' && new URL(location.href).searchParams.get('page') === 'flow_searchResult') : ticketPages.has(location.pathname);
-  if (!recognized() && !aftersaleScope) return;
+  const shellMatches = () => config.shell?.href?.split('#', 1)[0] === location.href.split('#', 1)[0];
+  const shellFamily = () => shellMatches() ? config.shell.family : null;
+  const recognized = () => isElectronicTicket() || (isMall ? legacyPages.has(location.pathname) || isMallTicketDetail() ||
+    (genericLanding() && landingFamily != null) ||
+    (routerPaths.has(location.pathname) && (routerPages.has(query().get('page')) || shellFamily() != null)) ||
+    (location.pathname === '/neul-next/detailuniversal/detail.html' && query().get('page') === 'detailuniversal_detail') : ticketPages.has(location.pathname));
+  if (!recognized() && !(isMall && routerPaths.has(location.pathname))) return;
 
   const root = document.documentElement;
   const style = document.createElement('style');
@@ -38,7 +49,7 @@
   style.textContent = `
     html[data-pp-mall] [data-pp-nav], html[data-pp-mall] [data-pp-nav-spacer],
     html[data-pp-mall] [data-pp-promotion], html[data-pp-mall] [data-pp-promotion-row],
-    html[data-pp-mall] [data-pp-shell-header] { display:none!important; }
+    html[data-pp-mall] [data-pp-shell-header], html[data-pp-mall] [data-pp-shell-spacer] { display:none!important; }
     html[data-pp-mall] [data-pp-raised] { bottom:max(var(--pp-original-bottom),var(--pp-overlay))!important; }
     html[data-pp-mall] [data-pp-ticket-modal] { height:calc(100% - var(--pp-overlay))!important; }
     html[data-pp-mall] [data-pp-search-filter], html[data-pp-mall] [data-pp-search-filter] .filter-board,
@@ -46,10 +57,8 @@
     html[data-pp-mall] [data-pp-scroll] { padding-bottom:calc(var(--pp-original-padding) + var(--pp-overlay))!important; scroll-padding-bottom:var(--pp-overlay); }
   `;
   document.head.appendChild(style);
-  let config = {width: 0, bottom: 0};
   let homeStyle;
   let scheduled = false;
-  const tracked = new Set();
   const filterGeometry = new WeakMap();
   // Weeko G2ShapeDrawable's paired cubic corners, top-only for the web sheet.
   // Recompute on actual geometry changes through the existing event scheduler.
@@ -72,10 +81,13 @@
     element.style.clipPath = `path('${path.join(' ')}')`;
     filterGeometry.set(element, geometry);
   };
-  const candidates = '.bottom-main,.bili-bottom,.bil-cart-footer.bottom-fixed,.bottom,.popup-container-wrapper,.scroll-container,.scroll-view-content,.category-part-container,a.item,.footer-menu,.footer-menu-wrapper,.footer-tab,.bili-modal,.franky-popup_box,#app > .header,.home-main,.home-search-bar,.search-result-wrap,.filter-wrap,.detail-container-wrap,.product-info-area,.bottom-bar-module,.bil-cart,#cartFooter,.main-goods-container';
+  const shellHeaders = '#app > .header.is-browser,#app > .head,#app > .bili-header,#app > .bili-header-wrapper > .bili-header,.result .bili-header';
+  const shellSpacers = '.header-placeholder,.header-spacer,.bili-header-placeholder';
+  const shellBack = '.icon-back,.bili-icon-back,.header-back,.header-action-back-btn';
+  const shellControls = 'a,button,input,select,textarea,i,svg,[contenteditable],[role="button"],[role="search"],[role^="tab"],[tabindex],[aria-controls],[aria-label],.search,.filter,.tabs,.tab,.icon,.bili-icon,[class*="search-"],[class*="filter-"],[class*="tab-"],[class*="sort-"],[class*="icon-"],[class*="header-action"]';
+  const candidates = `.bottom-main,.bili-bottom,.bil-cart-footer.bottom-fixed,.bottom,.popup-container-wrapper,.scroll-container,.scroll-view-content,.category-part-container,a.item,.footer-menu,.footer-menu-wrapper,.footer-tab,.bili-modal,.franky-popup_box,#app > .header,.home-main,.home-search-bar,.search-result-wrap,.filter-wrap,.detail-container-wrap,.product-info-area,.bottom-bar-module,.bil-cart,#cartFooter,.main-goods-container,${shellHeaders},${shellSpacers}`;
   const mark = (element, attribute) => {
     if (!element.hasAttribute(attribute)) element.setAttribute(attribute, '');
-    tracked.add(element);
   };
   const pad = element => {
     if (!element || element.hasAttribute('data-pp-scroll')) return;
@@ -101,6 +113,11 @@
     else element.removeAttribute('data-pp-promotion-row');
   };
   const inspect = element => {
+    if (appRoot && !appRoot.contains(element) && element.matches(candidates)) {
+      observer.observe(element, {
+        attributes:true, attributeFilter:element.tagName === 'A' ? ['href', 'class'] : ['class'],
+      });
+    }
     if (element.matches('.search-result-wrap,.filter-wrap,.detail-container-wrap,.product-info-area,.bottom-bar-module,.bil-cart,#cartFooter,.main-goods-container,.scroll-view-content')) schedule();
     if (isMall && ['/', '/index.html'].includes(location.pathname)) {
       if (element.matches('#app > .header')) {
@@ -162,62 +179,131 @@
     const row = node.closest('[data-pp-promotion-row]');
     if (row) promotionRow(row);
   };
+  let geometryFrame = false;
+  const applyGeometry = () => {
+    geometryFrame = false;
+    const scale = config.width > 0 ? window.innerWidth / config.width : 0;
+    const overlay = `${Math.max(0, config.bottom) * scale}px`;
+    const unit = `${scale || 1}px`;
+    if (root.style.getPropertyValue('--pp-overlay') !== overlay) root.style.setProperty('--pp-overlay', overlay);
+    if (root.style.getPropertyValue('--pp-unit') !== unit) root.style.setProperty('--pp-unit', unit);
+  };
+  const scheduleGeometry = () => {
+    if (geometryFrame) return;
+    geometryFrame = true;
+    requestAnimationFrame(applyGeometry);
+  };
+  const detectLanding = () => {
+    if (!genericLanding()) return null;
+    if (document.querySelector('.result .tab-title-flex .tab-tilte_creat')) return 'aftersale';
+    for (const header of document.querySelectorAll(shellHeaders)) {
+      if (!header.querySelector(shellBack)) continue;
+      const title = header.querySelector('.header-title,.bili-title-container .title,.header-content .content,.title') ?? header;
+      switch (title.textContent.trim()) {
+        case '订单中心': return receiving() ? 'receiving' : 'ticket-order';
+        case '待收货': return 'receiving';
+        case '订单详情': return 'order-detail';
+        case '地址管理': return 'address';
+        case '电子票': return 'ticket-web';
+      }
+    }
+    return null;
+  };
+  const syncShellHeaders = page => {
+    const shell = shellFamily() === page && (!genericLanding() || landingFamily === page) ? config.shell : null;
+    const spacers = new Set();
+    for (const header of document.querySelectorAll(`${shellHeaders},[data-pp-shell-header]`)) {
+      if (header.matches(shellHeaders)) {
+        observer.observe(header, {characterData:true, subtree:true, attributes:true, attributeFilter:['class','href']});
+      }
+      const back = header.querySelector(shellBack);
+      const text = header.textContent.trim();
+      const duplicate = !!shell?.title && header.matches(shellHeaders) && back &&
+        (text === shell.title || (page === 'receiving' && text === '订单中心')) &&
+        !header.matches(shellControls) &&
+        ![...header.querySelectorAll(shellControls)].some(control => !back.contains(control)) &&
+        !header.querySelector('img,canvas,video,iframe');
+      header.toggleAttribute('data-pp-shell-header', !!duplicate);
+      if (!duplicate) continue;
+      for (const spacer of [header.previousElementSibling, header.nextElementSibling]) {
+        if (spacer?.matches(shellSpacers) && !spacer.firstElementChild && !spacer.textContent.trim()) {
+          spacers.add(spacer);
+          mark(spacer, 'data-pp-shell-spacer');
+        }
+      }
+    }
+    for (const spacer of document.querySelectorAll('[data-pp-shell-spacer]')) {
+      if (!spacers.has(spacer)) spacer.removeAttribute('data-pp-shell-spacer');
+    }
+  };
+  let wasRecognized = false;
   const apply = () => {
+    flushInspection();
     scheduled = false;
-    if (!recognized()) {
+    landingFamily = detectLanding();
+    const landing = genericLanding() ? `${location.href}\n${landingFamily ?? ''}` : null;
+    if (landing && landing !== reportedLanding && window.flutter_inappwebview?.callHandler) {
+      reportedLanding = landing;
+      window.flutter_inappwebview.callHandler('piliMallPageFamily', location.href, landingFamily ?? '');
+    }
+    if (!landing) reportedLanding = null;
+    const identified = recognized();
+    if (identified && !wasRecognized) {
+      inspectTree(document.body);
+      pad(document.body);
+    }
+    wasRecognized = identified;
+    if (!identified) {
+      syncShellHeaders(null);
       root.removeAttribute('data-pp-mall');
       root.removeAttribute('data-pp-page');
+      root.removeAttribute('data-pp-dark');
+      root.removeAttribute('data-pp-ticket-highlight');
       return;
     }
     root.setAttribute('data-pp-mall', '');
     // Android logical pixels and CSS pixels differ when a page has its own
     // viewport width. Do not use screen density as the conversion factor.
-    const scale = config.width > 0 ? window.innerWidth / config.width : 0;
-    const value = `${Math.max(0, config.bottom) * scale}px`;
-    if (root.style.getPropertyValue('--pp-overlay') !== value) root.style.setProperty('--pp-overlay', value);
-    root.style.setProperty('--pp-unit', `${scale || 1}px`);
+    applyGeometry();
     const home = isMall && ['/', '/index.html'].includes(location.pathname) &&
       document.querySelector('#app > .franky-scroll-view .head-container > .home-search-bar .bili-search-wrap') &&
       document.querySelector('#app > .franky-scroll-view .home-main');
-    const query = new URL(location.href).searchParams;
+    const params = query();
     let page = home ? 'home' : null;
     const ticketActivity =
       (isMall && location.pathname === '/neul-next/ticket/home.html') ||
       (!isMall && ['/platform/home.html', '/platform/search.html', '/m/platform/home.html', '/m/platform/search.html'].includes(location.pathname));
     if (ticketActivity) page = 'ticket-activity';
     const ticketDetail = isMall ? isMallTicketDetail() :
-      !!query.get('id') && ['/platform/detail.html', '/m/platform/detail.html', '/h5/detail.html'].includes(location.pathname);
+      !!params.get('id') && ['/platform/detail.html', '/m/platform/detail.html', '/h5/detail.html'].includes(location.pathname);
     if (ticketDetail) page = 'ticket-detail';
     if (isMall && location.pathname === '/neul-next/ticket/movieHome.html') page = 'ticket-movie';
     if (isMall && location.pathname === '/neul-next/ticket/collection.html') page = 'ticket-collection';
-    if (isMall && location.pathname === '/orderlist.html') page = 'ticket-order';
-    if (isMall ? location.pathname === '/neul-next/ticket/eTicket.html' : location.pathname === '/m/platform/eticket.html') page = 'ticket-web';
+    if (isMall && location.pathname === '/orderlist.html') page = receiving() ? 'receiving' : 'ticket-order';
+    if (isElectronicTicket()) page = 'ticket-web';
     if (isMall && location.pathname === '/orderdetail.html') page = 'order-detail';
     if (isMall && location.pathname === '/couponlist.html') page = 'coupon';
-    if (isMall && location.pathname === '/neul/index.html') {
-      const accountPage = query.get('page');
+    if (isMall && routerPaths.has(location.pathname)) {
+      const accountPage = params.get('page');
       if (accountPage === 'box_me') page = 'account';
-      if (['aftersale_list', 'aftersale_listRefund', 'aftersale_aftersaleList'].includes(accountPage)) page = 'aftersale';
+      if (aftersalePages.has(accountPage)) page = 'aftersale';
+      if (!genericLanding() && shellFamily()) page = shellFamily();
     }
     if (isMall && location.pathname === '/addresslist.html') page = 'address';
-    if (isAftersaleTemplate()) page = 'aftersale';
-    const title = {'ticket-order':'订单中心', 'address':'地址管理', 'aftersale':'退换/售后'}[page];
-      document.querySelectorAll('#app > .header.is-browser,.result .bili-header,#app > .head,[data-pp-shell-header]').forEach(header => {
-        const position = getComputedStyle(header).position;
-        if (title && header.textContent.trim() === title &&
-            (!position || position === 'static' || position === 'relative') &&
-            header.querySelector('.icon-back,.bili-icon-back') &&
-            !header.querySelector('a,button,input,select,textarea,[role="button"]')) {
-          mark(header, 'data-pp-shell-header');
-        } else header.removeAttribute('data-pp-shell-header');
-      });
+    if (landingFamily) page = landingFamily;
+    syncShellHeaders(page);
     if (isMall && location.pathname === '/category.html' && document.querySelector('.category-main .category-part-container') && document.querySelector('.header .search-input')) page = 'category';
-    if (isMall && location.pathname === '/neul-next/index.html' && query.get('page') === 'flow_searchResult' && document.querySelector('.search-result-wrap .header-sticky .header-wrap') && document.querySelector('.search-result-wrap .filter-wrap')) page = 'search';
+    if (isMall && routerPaths.has(location.pathname) && params.get('page') === 'flow_searchResult' && document.querySelector('.search-result-wrap .header-sticky .header-wrap') && document.querySelector('.search-result-wrap .filter-wrap')) page = 'search';
     if (isMall && ['/list.html', '/newlist.html'].includes(location.pathname) && document.querySelector('#app .main-goods-container') && document.querySelector('#app .main-filter-bar')) page = 'list';
     if (isMall && ['/detail.html', '/neul-next/detailuniversal/detail.html'].includes(location.pathname) && document.querySelector('.detail-container-wrap .product-info-area') && document.querySelector('.detail-container-wrap .bottom-bar-module .buy-cart-button')) page = 'detail';
-    if (isMall && location.pathname === '/neul/index.html' && query.get('page') === 'mall_cart' && document.querySelector('.bil-cart #cartHeader') && document.querySelector('.bil-cart #cartFooter .footer-content')) page = 'cart';
-    if (page && homeStyle && config.theme) root.setAttribute('data-pp-page', page);
+    if (isMall && routerPaths.has(location.pathname) && params.get('page') === 'mall_cart' && document.querySelector('.bil-cart #cartHeader') && document.querySelector('.bil-cart #cartFooter .footer-content')) page = 'cart';
+    const themed = page && homeStyle && config.theme;
+    if (themed) root.setAttribute('data-pp-page', page);
     else root.removeAttribute('data-pp-page');
+    root.toggleAttribute('data-pp-dark', !!themed && page !== 'ticket-web' && config.theme['color-scheme'] === 'dark');
+    root.toggleAttribute('data-pp-ticket-highlight',
+      ['ticket-web', 'ticket-order', 'order-detail'].includes(page) &&
+      config.ticketHighlight === location.href.split('#', 1)[0]);
     if (page === 'search') {
       const height = `${document.querySelector('.search-result-wrap .header-sticky').getBoundingClientRect().height}px`;
       if (root.style.getPropertyValue('--pp-search-header-height') !== height) root.style.setProperty('--pp-search-header-height', height);
@@ -235,22 +321,59 @@
     if (!recognized()) { schedule(); return; }
     inspectTree(document.body);
     pad(document.body);
-    for (const element of tracked) if (!element.isConnected) tracked.delete(element);
+    wasRecognized = true;
     schedule();
   };
-  const observer = new MutationObserver(records => {
-    if (!recognized()) return;
-    if (aftersaleScope && !root.hasAttribute('data-pp-mall')) { scan(); return; }
-    for (const record of records) {
-      if (record.type === 'childList') {
-        record.addedNodes.forEach(inspectTree);
-        if (record.target instanceof Element && record.target.matches('.container')) promotionRow(record.target);
-      }
-      else if (record.target instanceof Element && (record.target.matches(candidates) || record.target.hasAttribute('data-pp-promotion'))) inspect(record.target);
+  const additions = new Set(), changed = new Set();
+  const appRoot = document.getElementById('app');
+  const structuralParents = `.popup-container-wrapper,.bottom-main,.bili-bottom,.bottom,.footer-menu,.footer-menu-wrapper,.footer-tab,.bili-modal,.franky-popup_box,#app > .header,${shellHeaders},${shellSpacers}`;
+  const flushInspection = () => {
+    for (const node of additions) if (node.isConnected && !additions.has(node.parentElement)) inspectTree(node);
+    for (const node of changed) {
+      if (!node.isConnected || additions.has(node)) continue;
+      inspect(node);
+      promotionRow(node);
     }
+    additions.clear();
+    changed.clear();
+  };
+  const observer = new MutationObserver(records => {
+    if (!recognized()) {
+      if (genericLanding()) schedule();
+      return;
+    }
+    for (const record of records) {
+      const target = record.target;
+      if (record.type === 'characterData') {
+        const header = target.parentElement?.closest(shellHeaders);
+        if (header) changed.add(header);
+      } else if (record.type === 'childList') {
+        for (const node of record.addedNodes) {
+          if (node instanceof Element && (node.matches(candidates) ||
+              node.querySelector(candidates))) additions.add(node);
+        }
+        if (target instanceof Element) {
+          if (genericLanding() && target.closest('.result,.tab-title-flex')) schedule();
+          if (target.matches(`${candidates},.container`)) changed.add(target);
+          const parent = target.closest(structuralParents);
+          if (parent) changed.add(parent);
+        }
+      }
+      else if (target instanceof Element) {
+        if (target.matches(candidates) || target.hasAttribute('data-pp-promotion')) changed.add(target);
+        const header = target.closest(shellHeaders);
+        if (header) changed.add(header);
+      }
+    }
+    if (additions.size || changed.size) schedule();
   });
-  observer.observe(document.body, {childList:true, subtree:true, attributes:true, attributeFilter:['class','href']});
-  const historyChanged = () => { scan(); };
+  observer.observe(document.body, appRoot
+    ? {childList:true, subtree:true}
+    : {childList:true, subtree:true, attributes:true, attributeFilter:['class','href']});
+  if (appRoot && appRoot !== document.body) {
+    observer.observe(appRoot, {subtree:true, attributes:true, attributeFilter:['class','href']});
+  }
+  const historyChanged = () => { resetScroll(); landingFamily = reportedLanding = null; scan(); };
   for (const name of ['pushState', 'replaceState']) {
     const original = history[name];
     history[name] = function(...args) {
@@ -260,12 +383,15 @@
     };
   }
   window.addEventListener('popstate', historyChanged);
+  window.addEventListener('flutterInAppWebViewPlatformReady', schedule, {once:true});
   window.addEventListener('resize', schedule);
   window.visualViewport?.addEventListener('resize', schedule);
   const scrollPositions = new WeakMap();
-  let scrollActive = false, scrollTimer, scrollFlush, scrollDelta = 0, scrollTop = false;
+  const overlaySelector = '.bili-modal,.franky-popup_box,.popup-container-wrapper,.pswp--open,.search-board';
+  const scrollSelector = '.scroll-view-container,.scroll-view-content,.scroll-container,.franky-scroll-view,.category-part-container';
+  let gesture, scrollTimer, scrollFrame, scrollDelta = 0, scrollTop = false, reported = false;
   const reportScroll = ended => {
-    if (config.scrollEnabled && window.flutter_inappwebview?.callHandler) {
+    if (config.scrollEnabled && !document.hidden && window.flutter_inappwebview?.callHandler) {
       window.flutter_inappwebview.callHandler('piliMallScroll', {
         delta: config.width > 0 ? scrollDelta * config.width / window.innerWidth : 0,
         ended, top: scrollTop,
@@ -273,48 +399,94 @@
     }
     scrollDelta = 0;
   };
-  const endScroll = () => {
-    if (!scrollActive) return;
+  const resetScroll = () => {
     clearTimeout(scrollTimer);
-    clearTimeout(scrollFlush);
-    scrollFlush = null;
-    reportScroll(true);
-    scrollActive = false;
+    cancelAnimationFrame(scrollFrame);
+    scrollFrame = null;
+    scrollDelta = 0;
+    scrollTop = false;
+    reported = false;
+    gesture = null;
+  };
+  const flushScroll = () => {
+    if (!scrollDelta) return;
+    reported = true;
+    reportScroll(false);
+  };
+  const endScroll = () => {
+    flushScroll();
+    if (reported) reportScroll(true);
+    resetScroll();
   };
   document.addEventListener('pointerdown', event => {
-    if (!config.scrollEnabled || !root.hasAttribute('data-pp-page')) return;
-    if (event.target.closest?.('.bili-modal,.franky-popup_box,.popup-container-wrapper,.pswp--open')) {
-      endScroll();
-      return;
+    if (!event.isPrimary) return;
+    endScroll();
+    if (!config.scrollEnabled || document.hidden || !root.hasAttribute('data-pp-page') ||
+        !(event.target instanceof Element) || event.target.closest(overlaySelector)) return;
+    for (let node = event.target; node; node = node.parentElement) {
+      if (node === document.scrollingElement || node.matches(scrollSelector)) {
+        scrollPositions.set(node, node.scrollTop);
+      }
     }
-    scrollActive = true;
+    gesture = {id: event.pointerId, target: event.target, x: event.clientX, y: event.clientY, direction: 0, element: null};
   }, {passive:true});
-  document.addEventListener('pointerup', () => {
-    if (scrollActive) scrollTimer = setTimeout(endScroll, 140);
+  document.addEventListener('pointermove', event => {
+    if (!gesture || !event.isPrimary || event.pointerId !== gesture.id) return;
+    const dy = gesture.y - event.clientY;
+    const dx = gesture.x - event.clientX;
+    if (Math.abs(dy) > Math.abs(dx)) {
+      gesture.direction = Math.sign(dy);
+      gesture.x = event.clientX;
+      gesture.y = event.clientY;
+    }
   }, {passive:true});
-  document.addEventListener('pointercancel', () => {
-    if (scrollActive) scrollTimer = setTimeout(endScroll, 140);
-  }, {passive:true});
+  // Fallback for WebViews without a reliable scrollend, after touch release.
+  const scheduleScrollEnd = () => {
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(endScroll, 140);
+  };
+  const releaseGesture = (event, nativeScroll) => {
+    if (!gesture || !event.isPrimary || event.pointerId !== gesture.id) return;
+    gesture.nativeScroll = nativeScroll;
+    gesture.released = !nativeScroll;
+    scheduleScrollEnd();
+  };
+  document.addEventListener('pointerup', event => releaseGesture(event, false), {passive:true});
+  // Native touch scrolling can take over without lifting the finger. When it
+  // does, the same scroller can reverse even though pointermove has stopped.
+  document.addEventListener('pointercancel', event => releaseGesture(event, true), {passive:true});
+  document.addEventListener('visibilitychange', resetScroll);
   document.addEventListener('scroll', event => {
     if (!recognized()) return;
     const element = event.target === document ? document.scrollingElement : event.target;
     if (!(element instanceof Element) ||
-        element.closest('.bili-modal,.franky-popup_box,.popup-container-wrapper,.pswp--open') ||
+        element.closest(overlaySelector) ||
         (element !== document.scrollingElement &&
-          !element.matches('.scroll-view-container,.scroll-view-content,.scroll-container,.franky-scroll-view,.category-part-container'))) return;
+          !element.matches(scrollSelector))) return;
     const position = element.scrollTop;
     const previous = scrollPositions.get(element) ?? position;
     scrollPositions.set(element, position);
-    if (!scrollActive || !root.hasAttribute('data-pp-page')) return;
-    scrollDelta += position - previous;
+    const delta = position - previous;
+    if (!delta || !gesture || !config.scrollEnabled || document.hidden || !root.hasAttribute('data-pp-page') ||
+        (Math.sign(delta) !== gesture.direction &&
+          !(gesture.nativeScroll && (!gesture.direction || gesture.element === element))) ||
+        !element.contains(gesture.target) ||
+        (gesture.element && gesture.element !== element)) return;
+    gesture.element = element;
+    if (gesture.nativeScroll) gesture.direction = Math.sign(delta);
+    if (scrollDelta && Math.sign(scrollDelta) !== Math.sign(delta)) flushScroll();
+    scrollDelta += delta;
     scrollTop = position <= 0;
-    scrollFlush ??= setTimeout(() => { scrollFlush = null; reportScroll(false); }, 48);
-    clearTimeout(scrollTimer);
-    scrollTimer = setTimeout(endScroll, 140);
+    scrollFrame ??= requestAnimationFrame(() => {
+      scrollFrame = null;
+      flushScroll();
+    });
+    if (gesture.released || gesture.nativeScroll) scheduleScrollEnd();
   }, {capture:true, passive:true});
   document.addEventListener('scrollend', event => {
-    if (event.target === document || event.target === document.scrollingElement) endScroll();
-  }, {passive:true});
+    if (gesture?.element &&
+        (event.target === gesture.element || event.target === document)) endScroll();
+  }, {capture:true, passive:true});
   let accountClick;
   if (isMall) document.addEventListener('click', event => {
     accountClick = null;
@@ -373,8 +545,9 @@
   window.__piliMallAdapter = {
     trimStaticCache,
     updateGeometry(width, bottom) {
-      config = {...config, width, bottom};
-      schedule();
+      config.width = width;
+      config.bottom = bottom;
+      scheduleGeometry();
     },
     accountAppShortcut(url) {
       if (!isAccount() || !url.startsWith('bilibili://mall/')) return null;
@@ -398,19 +571,31 @@
       return null;
     },
     update(next) {
-      const geometryChanged = config.width !== next.width || config.bottom !== next.bottom;
-      config = next;
-      if (next.homeStyle && !homeStyle) {
+      const widthChanged = next.width !== undefined && config.width !== next.width;
+      const shellChanged = next.shell !== undefined;
+      if (next.scrollEnabled === false) resetScroll();
+      config = {...config, ...next};
+      if (shellChanged && genericLanding() && shellMatches() && !config.shell.family) {
+        reportedLanding = null;
+      }
+      const styleSource = window.__piliMallStyle ?? next.homeStyle;
+      let styleChanged = false;
+      if (styleSource && !homeStyle) {
         homeStyle = document.createElement('style');
         homeStyle.id = 'piliplus-mall-home';
-        homeStyle.textContent = next.homeStyle;
+        homeStyle.textContent = styleSource;
         document.head.appendChild(homeStyle);
+        styleChanged = true;
       }
       for (const [name, value] of Object.entries(next.theme ?? {})) {
-        if (root.style.getPropertyValue(`--pp-${name}`) !== String(value)) root.style.setProperty(`--pp-${name}`, String(value));
+        if (root.style.getPropertyValue(`--pp-${name}`) !== String(value)) {
+          root.style.setProperty(`--pp-${name}`, String(value));
+          styleChanged = true;
+        }
       }
-      if (geometryChanged) scan();
-      else schedule();
+      if (shellChanged && recognized()) scan();
+      else if (styleChanged || widthChanged || shellChanged) schedule();
+      else scheduleGeometry();
     },
     dismissOverlay() {
       if (!recognized()) return false;
@@ -427,5 +612,7 @@
       return false;
     },
   };
+  if (window.__piliMallConfig) window.__piliMallAdapter.update(window.__piliMallConfig);
+  else if (window.__piliMallStyle) window.__piliMallAdapter.update({});
   scan();
 })();

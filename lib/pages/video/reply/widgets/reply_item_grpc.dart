@@ -1,8 +1,5 @@
-import 'dart:math';
-
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/constants.dart';
-import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
@@ -21,6 +18,7 @@ import 'package:PiliPlus/grpc/reply.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/reply.dart';
 import 'package:PiliPlus/http/video.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/pages/article/view.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/vote.dart';
 import 'package:PiliPlus/pages/member/widget/medal_widget.dart';
@@ -364,40 +362,6 @@ Widget _replySubReplyListLayout({
   return const (.fromLTRB(8, 4, 8, 4), null);
 }
 
-Widget _morePanelLayout({
-  required BuildContext context,
-  required List<Widget> items,
-}) {
-  final colorScheme = ColorScheme.of(context);
-  return Padding(
-    padding: EdgeInsets.only(
-      bottom: MediaQuery.viewPaddingOf(context).bottom + 20,
-    ),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        InkWell(
-          onTap: Get.back,
-          borderRadius: Style.bottomSheetRadius,
-          child: SizedBox(
-            height: 35,
-            child: Center(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colorScheme.outline,
-                  borderRadius: const .all(.circular(3)),
-                ),
-                child: const SizedBox(width: 32, height: 3),
-              ),
-            ),
-          ),
-        ),
-        ...items,
-      ],
-    ),
-  );
-}
-
 // TODO: refa
 class ReplyItemGrpc extends StatelessWidget {
   const ReplyItemGrpc({
@@ -447,19 +411,11 @@ class ReplyItemGrpc extends StatelessWidget {
   static bool enableWordRe = Pref.enableWordRe;
   static int? replyLengthLimit = Pref.replyLengthLimit;
 
-  void _showMore(BuildContext context) => showModalBottomSheet(
+  void _showMore(BuildContext context) => _showMoreSheet(
     context: context,
-    useSafeArea: true,
-    isScrollControlled: true,
-    constraints: BoxConstraints(
-      maxWidth: min(640, MediaQuery.shortestSideOf(context)),
-    ),
-    builder: (context) => _morePanel(
-      context: context,
-      item: replyItem,
-      onDelete: onDelete == null ? null : () => onDelete!(replyItem, null),
-      isSubReply: false,
-    ),
+    item: replyItem,
+    onDelete: onDelete == null ? null : () => onDelete!(replyItem, null),
+    isSubReply: false,
   );
 
   @override
@@ -882,19 +838,11 @@ class ReplyItemGrpc extends StatelessWidget {
   }) {
     final (padding, borderRadius) = _subReplyDecoration(index, length);
 
-    void showMore() => showModalBottomSheet(
+    void showMore() => _showMoreSheet(
       context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      constraints: BoxConstraints(
-        maxWidth: min(640, MediaQuery.shortestSideOf(context)),
-      ),
-      builder: (context) => _morePanel(
-        context: context,
-        item: childReply,
-        onDelete: onDelete == null ? null : () => onDelete!(replyItem, index),
-        isSubReply: true,
-      ),
+      item: childReply,
+      onDelete: onDelete == null ? null : () => onDelete!(replyItem, index),
+      isSubReply: true,
     );
 
     return InkWell(
@@ -1263,7 +1211,7 @@ class ReplyItemGrpc extends StatelessWidget {
     return TextSpan(children: spanChildren);
   }
 
-  Widget _morePanel({
+  void _showMoreSheet({
     required BuildContext context,
     required ReplyInfo item,
     required VoidCallback? onDelete,
@@ -1273,70 +1221,100 @@ class ReplyItemGrpc extends StatelessWidget {
     final ownerMid = Int64(Accounts.main.mid);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final errorColor = colorScheme.error;
-    final style = theme.textTheme.titleSmall!;
-
-    return _morePanelLayout(
-      context: context,
-      items: [
-        if (kDebugMode && GStorage.reply != null) ...[
-          ListTile(
-            onTap: () {
-              Get.back();
-              GStorage.reply!.put(
-                item.id.toString(),
+    final adminItems = <WeekoActionItem>[
+      if (kDebugMode && GStorage.reply != null) ...[
+        WeekoActionItem(
+          title: 'save to local',
+          onTap: () {
+            GStorage.reply!.put(
+              item.id.toString(),
+              (item.deepCopy()
+                    ..unknownFields.clear()
+                    ..replies.clear()
+                    ..clearTrackInfo())
+                  .writeToBuffer(),
+            );
+          },
+        ),
+        WeekoActionItem(
+          title: 'remove from local',
+          onTap: () {
+            onDelete?.call();
+            GStorage.reply!.delete(item.id.toString());
+          },
+        ),
+        WeekoActionItem(
+          title: 'save to local (x1000)',
+          onTap: () {
+            final oid = item.oid.toInt();
+            final data =
                 (item.deepCopy()
                       ..unknownFields.clear()
                       ..replies.clear()
                       ..clearTrackInfo())
-                    .writeToBuffer(),
-              );
-            },
-            title: Text(
-              'save to local',
-              style: style.copyWith(color: colorScheme.primary),
+                    .writeToBuffer();
+            GStorage.reply!.putAll({
+              for (var i = oid; i < oid + 1000; i++) i.toString(): data,
+            });
+          },
+        ),
+      ],
+      if (replyLevel == 1 && !isSubReply && ownerMid == upMid)
+        WeekoActionItem(
+          leading: const Icon(Icons.vertical_align_top),
+          title: '${replyItem.replyControl.isUpTop ? '取消' : ''}置顶',
+          onTap: () => onToggleTop?.call(item),
+        ),
+      if (kDebugMode || item.mid == ownerMid)
+        WeekoActionItem(
+          leading: const Icon(CustomIcons.shield_reply),
+          title: '检查评论',
+          onTap: () => onCheckReply?.call(item),
+        ),
+    ];
+
+    showWeekoActionSheet(
+      context,
+      groups: [
+        WeekoActionGroup(
+          items: [
+            WeekoActionItem(
+              leading: const Icon(Icons.copy_all_outlined),
+              title: '复制全部',
+              onTap: () => Utils.copyText(message),
             ),
-          ),
-          ListTile(
-            onTap: () {
-              Get.back();
-              onDelete?.call();
-              GStorage.reply!.delete(item.id.toString());
-            },
-            title: Text(
-              'remove from local',
-              style: style.copyWith(color: colorScheme.primary),
+            WeekoActionItem(
+              leading: const Icon(Icons.copy_outlined),
+              title: '自由复制',
+              onTap: () =>
+                  showReplyCopyDialog(context, message, item.content.emotes),
             ),
-          ),
-          ListTile(
-            onTap: () {
-              Get.back();
-              final oid = item.oid.toInt();
-              final data =
-                  (item.deepCopy()
-                        ..unknownFields.clear()
-                        ..replies.clear()
-                        ..clearTrackInfo())
-                      .writeToBuffer();
-              GStorage.reply!.putAll({
-                for (var i = oid; i < oid + 1000; i++) i.toString(): data,
-              });
-            },
-            title: Text(
-              'save to local (x1000)',
-              style: style.copyWith(color: colorScheme.primary),
+            WeekoActionItem(
+              leading: const Icon(Icons.save_alt),
+              title: '保存评论',
+              onTap: () => SavePanel.toSavePanel(upMid: upMid, item: item),
             ),
-          ),
-        ],
-        if (ownerMid == upMid || ownerMid == item.member.mid)
-          ListTile(
-            onTap: () async {
-              Get.back();
-              bool? isDelete = await showDialog<bool>(
-                context: context,
-                builder: (context) {
-                  final colorScheme = ColorScheme.of(context);
-                  return AlertDialog(
+            if (getReplyChain != null && item.id != item.root)
+              WeekoActionItem(
+                leading: const Icon(Icons.save_alt),
+                title: '保存评论链',
+                onTap: () =>
+                    SavePanel.toSavePanel(upMid: upMid, item: getReplyChain!()),
+              ),
+          ],
+        ),
+        if (adminItems.isNotEmpty)
+          WeekoActionGroup(title: '管理与调试', items: adminItems),
+        WeekoActionGroup(
+          items: [
+            if (ownerMid == upMid || ownerMid == item.member.mid)
+              WeekoActionItem(
+                leading: const Icon(Icons.delete_outlined),
+                title: '删除',
+                destructive: true,
+                onTap: () async {
+                  final isDelete = await showConfirmDialog(
+                    context: context,
                     title: const Text('删除评论'),
                     content: Text.rich(
                       TextSpan(
@@ -1353,155 +1331,71 @@ class ReplyItemGrpc extends StatelessWidget {
                         ],
                       ),
                     ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Get.back(result: false),
-                        child: Text(
-                          '取消',
-                          style: TextStyle(color: colorScheme.outline),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () => Get.back(result: true),
-                        child: const Text('确定'),
-                      ),
-                    ],
+                    confirmLabel: '删除',
+                    destructive: true,
                   );
-                },
-              );
-              if (isDelete == null || !isDelete) {
-                return;
-              }
-              SmartDialog.showLoading(msg: '删除中...');
-              final res = await VideoHttp.replyDel(
-                type: item.type.toInt(),
-                oid: item.oid.toInt(),
-                rpid: item.id.toInt(),
-              );
-              SmartDialog.dismiss();
-              if (res.isSuccess) {
-                SmartDialog.showToast('删除成功');
-                onDelete?.call();
-              } else {
-                SmartDialog.showToast('删除失败, $res');
-              }
-            },
-            minLeadingWidth: 0,
-            leading: Icon(Icons.delete_outlined, color: errorColor, size: 19),
-            title: Text('删除', style: style.copyWith(color: errorColor)),
-          ),
-        if (ownerMid.isZero)
-          ListTile(
-            onTap: () {
-              Get.back();
-              Pref.setBlackMid(item.mid.toInt());
-              onDelete?.call();
-              SmartDialog.showToast('屏蔽成功');
-              return;
-            },
-            minLeadingWidth: 0,
-            leading: Icon(Icons.error_outline, color: errorColor, size: 19),
-            title: Text(
-              '屏蔽',
-              style: TextStyle(fontSize: 14, color: errorColor),
-            ),
-          )
-        else
-          ListTile(
-            onTap: () {
-              Get.back();
-
-              final oid = item.oid;
-              final rpid = item.id;
-
-              autoWrapReportDialog(
-                context,
-                onRemove: onDelete,
-                mid: () => item.mid.toInt(),
-                ReportOptions.commentReport,
-                withContent: ReportOptions.withContentReply,
-                contentRequired: ReportOptions.contentRequiredReply,
-                reportUrl:
-                    'https://www.bilibili.com/h5/comment/report?oid=$oid&pageType=${item.type}&rpid=$rpid&platform=android&build=8430300&${ThemeUtils.themeUrl(colorScheme.isDark)}',
-                (reasonType, reasonDesc, banUid) async {
-                  final res = await ReplyHttp.report(
-                    rpid: rpid,
-                    oid: oid,
-                    reasonType: reasonType,
-                    reasonDesc: reasonDesc,
-                    banUid: banUid,
+                  if (!isDelete) return;
+                  SmartDialog.showLoading(msg: '删除中...');
+                  final res = await VideoHttp.replyDel(
+                    type: item.type.toInt(),
+                    oid: item.oid.toInt(),
+                    rpid: item.id.toInt(),
                   );
+                  SmartDialog.dismiss();
                   if (res.isSuccess) {
+                    SmartDialog.showToast('删除成功');
                     onDelete?.call();
+                  } else {
+                    SmartDialog.showToast('删除失败, $res');
                   }
-                  return res;
                 },
-              );
-            },
-            minLeadingWidth: 0,
-            leading: Icon(Icons.error_outline, color: errorColor, size: 19),
-            title: Text('举报', style: style.copyWith(color: errorColor)),
-          ),
-        if (replyLevel == 1 && !isSubReply && ownerMid == upMid)
-          ListTile(
-            onTap: () {
-              Get.back();
-              onToggleTop?.call(item);
-            },
-            minLeadingWidth: 0,
-            leading: const Icon(Icons.vertical_align_top, size: 19),
-            title: Text(
-              '${replyItem.replyControl.isUpTop ? '取消' : ''}置顶',
-              style: style,
-            ),
-          ),
-        ListTile(
-          onTap: () {
-            Get.back();
-            Utils.copyText(message);
-          },
-          minLeadingWidth: 0,
-          leading: const Icon(Icons.copy_all_outlined, size: 19),
-          title: Text('复制全部', style: style),
+              ),
+            if (ownerMid.isZero)
+              WeekoActionItem(
+                leading: const Icon(Icons.error_outline),
+                title: '屏蔽',
+                destructive: true,
+                onTap: () {
+                  Pref.setBlackMid(item.mid.toInt());
+                  onDelete?.call();
+                  SmartDialog.showToast('屏蔽成功');
+                },
+              )
+            else
+              WeekoActionItem(
+                leading: const Icon(Icons.error_outline),
+                title: '举报',
+                destructive: true,
+                onTap: () {
+                  final oid = item.oid;
+                  final rpid = item.id;
+                  autoWrapReportDialog(
+                    context,
+                    onRemove: onDelete,
+                    mid: () => item.mid.toInt(),
+                    ReportOptions.commentReport,
+                    withContent: ReportOptions.withContentReply,
+                    contentRequired: ReportOptions.contentRequiredReply,
+                    reportUrl:
+                        'https://www.bilibili.com/h5/comment/report?oid=$oid&pageType=${item.type}&rpid=$rpid&platform=android&build=8430300&${ThemeUtils.themeUrl(colorScheme.isDark)}',
+                    (reasonType, reasonDesc, banUid) async {
+                      final res = await ReplyHttp.report(
+                        rpid: rpid,
+                        oid: oid,
+                        reasonType: reasonType,
+                        reasonDesc: reasonDesc,
+                        banUid: banUid,
+                      );
+                      if (res.isSuccess) {
+                        onDelete?.call();
+                      }
+                      return res;
+                    },
+                  );
+                },
+              ),
+          ],
         ),
-        ListTile(
-          onTap: () {
-            Get.back();
-            showReplyCopyDialog(context, message, item.content.emotes);
-          },
-          minLeadingWidth: 0,
-          leading: const Icon(Icons.copy_outlined, size: 19),
-          title: Text('自由复制', style: style),
-        ),
-        ListTile(
-          onTap: () {
-            Get.back();
-            SavePanel.toSavePanel(upMid: upMid, item: item);
-          },
-          minLeadingWidth: 0,
-          leading: const Icon(Icons.save_alt, size: 19),
-          title: Text('保存评论', style: style),
-        ),
-        if (getReplyChain != null && item.id != item.root)
-          ListTile(
-            onTap: () {
-              Get.back();
-              SavePanel.toSavePanel(upMid: upMid, item: getReplyChain!());
-            },
-            minLeadingWidth: 0,
-            leading: const Icon(Icons.save_alt, size: 19),
-            title: Text('保存评论链', style: style),
-          ),
-        if (kDebugMode || item.mid == ownerMid)
-          ListTile(
-            onTap: () {
-              Get.back();
-              onCheckReply?.call(item);
-            },
-            minLeadingWidth: 0,
-            leading: const Icon(CustomIcons.shield_reply, size: 19),
-            title: Text('检查评论', style: style),
-          ),
       ],
     );
   }

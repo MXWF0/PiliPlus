@@ -1,11 +1,10 @@
-import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/models_new/fav/fav_folder/list.dart';
+import 'package:PiliPlus/mx/mine/collection_cover.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
-import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
-class FavFolderItem extends StatelessWidget {
+class FavFolderItem extends StatefulWidget {
   const FavFolderItem({
     super.key,
     required this.item,
@@ -16,18 +15,18 @@ class FavFolderItem extends StatelessWidget {
   final VoidCallback onPop;
 
   @override
+  State<FavFolderItem> createState() => _FavFolderItemState();
+}
+
+class _FavFolderItemState extends State<FavFolderItem> {
+  late final _cover = CollectionCoverAnchor(Utils.makeHeroTag(widget.item.id));
+
+  @override
   Widget build(BuildContext context) {
+    final item = widget.item;
     final theme = Theme.of(context);
-    final heroTag = Utils.makeHeroTag(item.id);
     return GestureDetector(
-      onTap: () => Get.toNamed(
-        '/favDetail',
-        arguments: item,
-        parameters: {
-          'mediaId': item.id.toString(),
-          'heroTag': heroTag,
-        },
-      )?.whenComplete(onPop),
+      onTap: () => _cover.openFolder(context, item)?.whenComplete(widget.onPop),
       behavior: HitTestBehavior.opaque,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -46,13 +45,12 @@ class FavFolderItem extends StatelessWidget {
                 ),
               ],
             ),
-            child: Hero(
-              tag: heroTag,
-              child: NetworkImgLayer(
-                src: item.cover,
-                width: 180,
-                height: 110,
-              ),
+            child: _cover.thumbnail(
+              context,
+              url: item.cover,
+              width: 180,
+              height: 110,
+              legacyHero: true,
             ),
           ),
           const SizedBox(height: 8),

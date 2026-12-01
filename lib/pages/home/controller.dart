@@ -4,23 +4,25 @@ import 'dart:math';
 import 'package:PiliPlus/http/api.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/models/common/home_tab_type.dart';
+import 'package:PiliPlus/mx/config/navigation_order.dart';
 import 'package:PiliPlus/pages/common/common_controller.dart';
-import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/wbi_sign.dart';
+import 'package:collection/collection.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class HomeController extends GetxController
-    with GetSingleTickerProviderStateMixin, ScrollOrRefreshMixin {
+    with GetTickerProviderStateMixin, ScrollOrRefreshMixin {
   late List<HomeTabType> tabs;
   late TabController tabController;
 
   RxBool? showTopBar;
-  late final bool hideTopBar;
+  late bool hideTopBar;
+  final _instantTop = true.obs;
 
   bool enableSearchWord = Pref.enableSearchWord;
   late final RxString defaultSearch = ''.obs;
@@ -37,16 +39,7 @@ class HomeController extends GetxController
   void onInit() {
     super.onInit();
 
-    hideTopBar = !Pref.useSideBar && Pref.hideTopBar;
-    if (hideTopBar) {
-      final mainCtr = Get.find<MainController>();
-      switch (mainCtr.barHideType) {
-        case .instant:
-          showTopBar = RxBool(true);
-        case .sync:
-          mainCtr.barOffset ??= RxDouble(0.0);
-      }
-    }
+    _configureTopBar();
 
     if (enableSearchWord) {
       lateCheckSearchAt = DateTime.now().millisecondsSinceEpoch;
@@ -62,18 +55,39 @@ class HomeController extends GetxController
   @override
   Future<void> showRefresh() => controller.showRefresh();
 
+  void _configureTopBar() {
+    hideTopBar = !Pref.useSideBar && Pref.hideTopBar;
+    showTopBar = hideTopBar && Pref.barHideType == .instant
+        ? _instantTop
+        : null;
+  }
+
+  List<HomeTabType> _readTabs() => mxNavigationOrder(
+    GStorage.setting.get(SettingBoxKey.tabBarSort),
+    HomeTabType.values,
+  );
+
   void setTabConfig() {
-    final tabs = GStorage.setting.get(SettingBoxKey.tabBarSort) as List?;
-    if (tabs != null) {
-      this.tabs = tabs.map((i) => HomeTabType.values[i]).toList();
-    } else {
-      this.tabs = HomeTabType.values;
-    }
+    tabs = _readTabs();
 
     tabController = TabController(
-      initialIndex: max(0, this.tabs.indexOf(HomeTabType.rcmd)),
-      length: this.tabs.length,
+      initialIndex: max(0, tabs.indexOf(HomeTabType.rcmd)),
+      length: tabs.length,
       vsync: this,
+    );
+  }
+
+  void updateNavigation() {
+    _configureTopBar();
+    final next = _readTabs();
+    if (const ListEquality<HomeTabType>().equals(next, tabs)) return;
+    final active = tabs[tabController.index];
+    tabController.dispose();
+    tabs = next;
+    tabController = TabController(
+      length: next.length,
+      vsync: this,
+      initialIndex: max(0, next.indexOf(active)),
     );
   }
 

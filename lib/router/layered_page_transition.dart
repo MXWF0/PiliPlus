@@ -14,17 +14,20 @@ abstract final class LayeredPageTransitions {
     GetPageRouteTransitionMixin.underlayTransitionAllowed = (route) =>
         route.settings.name == '/' || supports(route.settings.name);
     GetPageRouteTransitionMixin.pageTransitionsBuilder = (route) {
-      if (route.settings.name?.split('?').first == '/search') {
+      final path = route.settings.name?.split('?').first;
+      if (path == '/search' || path == '/settingsSearch') {
         switch (route.settings.arguments) {
           case SearchOpening.immediate:
             return const SearchExpansionTransitionsBuilder(immediate: true);
           case SearchExpansion():
-            return const SearchExpansionTransitionsBuilder();
+            return SearchExpansionTransitionsBuilder(staged: path == '/search');
         }
       }
       if (route.settings.arguments case final Map args
           when args['coverTransition'] is CoverTransitionData) {
-        return const CoverPageTransitionsBuilder();
+        return CoverPageTransitionsBuilder(
+          fadeContent: args.containsKey('folder'),
+        );
       }
       if (!(Pref.layeredPageTransition || Pref.coverPageTransition) ||
           !supports(route.settings.name)) {

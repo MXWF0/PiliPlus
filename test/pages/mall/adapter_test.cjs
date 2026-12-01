@@ -22,17 +22,152 @@ function page(html = '', url = 'https://mall.bilibili.com/') {
 }
 const frame = window => new Promise(resolve => window.requestAnimationFrame(resolve));
 
-test('only a plain matching order title collapses into the native shell', async () => {
-  const dom = page('<div id="app"><header class="header is-browser"><div class="icon-back"></div><div>订单中心</div></header></div>', 'https://mall.bilibili.com/orderlist.html');
-  dom.window.eval(source);
-  dom.window.__piliMallAdapter.update({width:400,bottom:0,theme:{surface:'#fff'},homeStyle:'/* theme */'});
-  await frame(dom.window);
-  assert(dom.window.document.querySelector('header').hasAttribute('data-pp-shell-header'));
-  dom.window.document.querySelector('header').innerHTML = '<i class="icon-back"></i>订单中心<button>管理订单</button>';
-  dom.window.__piliMallAdapter.update({width:400,bottom:0,theme:{surface:'#fff'}});
-  await frame(dom.window);
-  assert(!dom.window.document.querySelector('header').hasAttribute('data-pp-shell-header'));
+test('ticket contrast lock is scoped to the active official document', async () => {
+  const url = 'https://mall.bilibili.com/neul-next/index.html?page=ticket_eTicket';
+  const dom = page('<div class="ticket-code"><canvas></canvas></div>', url);
+  const {window} = dom;
+  window.eval(source);
+  const root = window.document.documentElement;
+  const adapter = window.__piliMallAdapter;
+  adapter.update({theme:{'color-scheme':'dark'},homeStyle:'/* theme */',ticketHighlight:url});
+  await frame(window);
+  assert.equal(root.getAttribute('data-pp-page'), 'ticket-web');
+  assert(!root.hasAttribute('data-pp-dark'));
+  assert(root.hasAttribute('data-pp-ticket-highlight'));
+  window.history.replaceState(null, '', '/neul-next/index.html?page=box_me');
+  adapter.update({ticketHighlight:url});
+  await frame(window);
+  assert(!root.hasAttribute('data-pp-ticket-highlight'));
+  assert.match(fs.readFileSync('assets/mall/core.css', 'utf8'), /data-pp-ticket-highlight[\s\S]*?background: #fff !important/);
   dom.qaClose();
+});
+const pointer = (window, target, type, y = 0, isPrimary = true) => {
+  const event = new window.MouseEvent(type, {bubbles:true, clientY:y});
+  Object.defineProperties(event, {
+    isPrimary:{value:isPrimary}, pointerId:{value:isPrimary ? 1 : 2},
+  });
+  target.dispatchEvent(event);
+};
+
+test('only a plain matching order title collapses into the native shell', async () => {
+  const dom = page('<div id="app"><header class="header is-browser"><button class="icon-back" aria-label="返回"></button><div>订单中心</div></header><div class="header-placeholder"></div></div>', 'https://mall.bilibili.com/orderlist.html?hashstatus=3');
+  const {window} = dom;
+  window.eval(source);
+  const adapter = window.__piliMallAdapter;
+  adapter.update({width:400,bottom:0,theme:{surface:'#fff'},homeStyle:'/* theme */'});
+  await frame(window);
+  const header = window.document.querySelector('header');
+  const spacer = header.nextElementSibling;
+  assert(!header.hasAttribute('data-pp-shell-header'));
+  adapter.update({shell:{href:window.location.href,family:'receiving',title:'待收货'}});
+  await frame(window);
+  assert(header.hasAttribute('data-pp-shell-header'));
+  assert(spacer.hasAttribute('data-pp-shell-spacer'));
+  for (const control of ['<button>管理订单</button>', '<input type="search">', '<span class="filter-tools"></span>', '<span role="tablist"></span>', '<svg></svg>', '<i class="icon-more"></i>', '<span class="bili-icon"></span>']) {
+    header.insertAdjacentHTML('beforeend', control);
+    await frame(window);
+    assert(!header.hasAttribute('data-pp-shell-header'));
+    assert(!spacer.hasAttribute('data-pp-shell-spacer'));
+    header.lastElementChild.remove();
+    await frame(window);
+    assert(header.hasAttribute('data-pp-shell-header'));
+  }
+  spacer.textContent = '订单筛选占位';
+  await frame(window);
+  assert(!spacer.hasAttribute('data-pp-shell-spacer'));
+  window.history.replaceState(null, '', '/orderlist.html?hashstatus=1');
+  await frame(window);
+  assert(!header.hasAttribute('data-pp-shell-header'));
+  dom.qaClose();
+});
+
+test('generic landing reports the confirmed family before hiding its matching header', async () => {
+  const dom = page('<div id="app"><div class="head"><i class="icon-back"></i><span class="title">地址管理</span></div><div class="scroll-view-content"></div></div>', 'https://mall.bilibili.com/neul-next/index.html');
+  const {window} = dom;
+  const calls = [];
+  window.flutter_inappwebview = {callHandler:(...args) => calls.push(args)};
+  window.eval(source);
+  window.__piliMallAdapter.update({width:400,bottom:0,theme:{'color-scheme':'dark'},homeStyle:'/* theme */'});
+  await frame(window);
+  assert.deepEqual(calls, [['piliMallPageFamily',window.location.href,'address']]);
+  assert(window.document.body.hasAttribute('data-pp-scroll'));
+  assert(window.document.querySelector('.scroll-view-content').hasAttribute('data-pp-scroll'));
+  const header = window.document.querySelector('.head');
+  assert(!header.hasAttribute('data-pp-shell-header'));
+  window.history.replaceState(null, '', '#location');
+  window.__piliMallAdapter.update({shell:{href:window.location.href.split('#',1)[0],family:'address',title:'地址管理'}});
+  await frame(window);
+  assert(header.hasAttribute('data-pp-shell-header'));
+  header.querySelector('.title').firstChild.data = '其他页面';
+  await frame(window);
+  assert(!header.hasAttribute('data-pp-shell-header'));
+  assert.equal(calls.at(-1)[2], '');
+  header.querySelector('.title').firstChild.data = '地址管理';
+  await frame(window);
+  assert(header.hasAttribute('data-pp-shell-header'));
+  dom.qaClose();
+});
+
+test('dark core surfaces resolve the four token layers and retain official transaction styles', async () => {
+  const tokens = {
+    'color-scheme':'dark', surface:'#161818', card:'#222626', search:'#343838', outline:'#526060',
+    'on-surface':'#eef2f0', 'on-surface-variant':'#c5cdca', primary:'#a7dbc2',
+  };
+  let themeSource = ['home','core','detail','secondary'].map(name => fs.readFileSync(`assets/mall/${name}.css`, 'utf8')).join('\n');
+  for (const [name, value] of Object.entries(tokens)) themeSource = themeSource.replaceAll(`var(--pp-${name})`, value);
+  const original = '<style>#price{color:rgb(170, 20, 35)} #buy{background-color:rgb(240, 90, 120)} #qr,#svg-qr,#data-qr{background-color:rgb(255, 255, 255)} #cover{filter:none}</style>';
+  const fixtures = [
+    {
+      url:'/orderlist.html?hashstatus=3', family:'receiving',
+      html:'<div class="order-info" id="card"><div class="sku-name" id="title">订单商品</div><div id="price">¥49</div></div><div class="order-new-item" id="qr"><canvas class="ticket-code"></canvas></div><div class="sku-item-wrap" id="svg-qr"><svg></svg></div><div class="order-new-item" id="data-qr"><img src="data:image/png;base64,AA"></div>',
+      styles:[['#card','backgroundColor','rgb(34, 38, 38)'],['#card','color','rgb(238, 242, 240)'],['#title','color','rgb(238, 242, 240)'],['#price','color','rgb(170, 20, 35)'],['#qr','backgroundColor','rgb(255, 255, 255)'],['#svg-qr','backgroundColor','rgb(255, 255, 255)'],['#data-qr','backgroundColor','rgb(255, 255, 255)']],
+    },
+    {
+      url:'/addresslist.html', family:'address',
+      html:'<form class="address-form" id="card"><label for="field">地址</label><input id="field" value="示例"></form><div class="address-info" id="address-info">示例地址</div>',
+      styles:[['#app','backgroundColor','rgb(22, 24, 24)'],['#card','backgroundColor','rgb(34, 38, 38)'],['#address-info','color','rgb(238, 242, 240)'],['#field','backgroundColor','rgb(52, 56, 56)'],['#field','borderTopColor','rgb(82, 96, 96)']],
+    },
+    {
+      url:'/neul/index.html?page=aftersale_listRefund', family:'aftersale',
+      html:'<div class="result"><form class="refund-form" id="card"><textarea id="field">示例</textarea></form></div>',
+      styles:[['#card','backgroundColor','rgb(34, 38, 38)'],['#field','backgroundColor','rgb(52, 56, 56)']],
+    },
+    {
+      url:'/detail.html?itemsId=1', family:'detail',
+      html:'<div class="detail-container-wrap"><div class="product-info-area"><img id="cover" src="/original.jpg"><div class="sku-desc-card" id="card"><span class="sku-desc-remark" id="remark">商品介绍</span><span class="goods-info-price night-theme" id="price">¥49</span></div></div><div class="bottom-bar-module" id="buy"><button class="buy-cart-button">购买</button></div></div>',
+      styles:[['#card','backgroundColor','rgb(34, 38, 38)'],['#remark','color','rgb(197, 205, 202)'],['#price','color','rgb(170, 20, 35)'],['#cover','filter','none'],['#buy','backgroundColor','rgb(240, 90, 120)']],
+    },
+    {
+      url:'/neul/index.html?page=mall_cart', family:'cart',
+      html:'<div class="bil-cart"><div id="cartHeader"></div><div class="warehouse-item" id="card"><span class="bili-spec-label" id="field">款式</span></div><div id="cartFooter" class="bil-cart-footer bottom-fixed"><div class="footer-content" id="buy"><button>结算</button></div></div></div>',
+      styles:[['#card','backgroundColor','rgb(34, 38, 38)'],['#field','backgroundColor','rgb(52, 56, 56)'],['#buy','backgroundColor','rgb(240, 90, 120)']],
+    },
+    {
+      url:'/neul-next/index.html?page=flow_searchResult', family:'search',
+      html:'<div class="search-result-wrap"><div class="header-sticky"><div class="header-wrap"></div></div><div class="filter-wrap"></div></div><div class="franky-popup_box is-bottom" style="position:fixed"><div class="filter-board"><input id="field"><div class="option-list"><span id="active" class="item active">现货</span></div><div class="bottom-btn-group"></div></div></div>',
+      styles:[['#field','backgroundColor','rgb(52, 56, 56)'],['#active','color','rgb(167, 219, 194)']],
+    },
+    {
+      url:'/neul-next/ticket/eTicket.html', family:'ticket-web',
+      html:'<div id="qr" class="ticket-code"><img id="cover" src="/ticket.png"></div>',
+      styles:[['#qr','backgroundColor','rgb(255, 255, 255)'],['#cover','filter','none']],
+    },
+  ];
+  for (const {html,url,family,styles} of fixtures) {
+    const dom = page(`${original}<div id="app">${html}</div>`, `https://mall.bilibili.com${url}`);
+    const {window} = dom;
+    const {document} = window;
+    window.eval(source);
+    window.__piliMallAdapter.update({width:400,bottom:0,theme:tokens,homeStyle:themeSource});
+    await frame(window);
+    assert.equal(document.documentElement.dataset.ppPage, family);
+    assert.equal(document.documentElement.hasAttribute('data-pp-dark'), family !== 'ticket-web');
+    for (const [selector, name, value] of styles) {
+      assert.equal(window.getComputedStyle(document.querySelector(selector))[name], value, `${family} ${selector} ${name}`);
+    }
+    assert.equal(document.querySelector('#cover')?.getAttribute('src'), html.includes('/ticket.png') ? '/ticket.png' : html.includes('/original.jpg') ? '/original.jpg' : undefined);
+    dom.qaClose();
+  }
 });
 
 test('page scrolling reports user movement and excludes a SKU popup', async () => {
@@ -44,19 +179,116 @@ test('page scrolling reports user movement and excludes a SKU popup', async () =
   dom.window.__piliMallAdapter.update({width:400,bottom:0,scrollEnabled:true,theme:{surface:'#fff'},homeStyle:'/* theme */'});
   await frame(dom.window);
   const target = dom.window.document.querySelector('.category-part-container');
-  target.dispatchEvent(new dom.window.Event('pointerdown', {bubbles:true}));
+  pointer(dom.window, target, 'pointerdown', 100);
   target.scrollTop = 10;
   target.dispatchEvent(new dom.window.Event('scroll'));
+  pointer(dom.window, target, 'pointermove', 40);
   target.scrollTop = 75;
   target.dispatchEvent(new dom.window.Event('scroll'));
-  await new Promise(resolve=>setTimeout(resolve,60));
+  await frame(dom.window);
   assert.equal(calls[0].data.delta,65);
+  target.scrollTop = 0;
+  target.dispatchEvent(new dom.window.Event('scroll'));
   const popup = dom.window.document.querySelector('.franky-popup_box .scroll-view-content');
   popup.scrollTop = 200;
   popup.dispatchEvent(new dom.window.Event('scroll'));
   dom.window.document.dispatchEvent(new dom.window.Event('scrollend'));
   assert(calls.at(-1).data.ended);
   assert.equal(calls.at(-1).data.delta,0);
+  assert.equal(calls.at(-1).data.top,false);
+  dom.qaClose();
+});
+
+test('a short nested scroll reports its displacement before settling', async () => {
+  const dom = page('<div id="app"><div class="header"><div class="search-input"></div></div><div class="category-main"><div class="category-part-container"></div></div></div>', 'https://mall.bilibili.com/category.html');
+  const {window} = dom;
+  const calls = [];
+  window.innerWidth = 400;
+  window.flutter_inappwebview = {callHandler:(_, data) => calls.push({...data})};
+  window.eval(source);
+  window.__piliMallAdapter.update({width:400,bottom:0,scrollEnabled:true,theme:{surface:'#fff'},homeStyle:'/* theme */'});
+  await frame(window);
+  const target = window.document.querySelector('.category-part-container');
+  pointer(window, target, 'pointerdown', 100);
+  pointer(window, target, 'pointermove', 74);
+  target.scrollTop = 26;
+  target.dispatchEvent(new window.Event('scroll'));
+  pointer(window, target, 'pointerup');
+  target.dispatchEvent(new window.Event('scrollend'));
+  assert.deepEqual(calls, [
+    {delta:26,ended:false,top:false},
+    {delta:0,ended:true,top:false},
+  ]);
+  dom.qaClose();
+});
+
+test('native pointer cancellation allows a reversal in the same scroller; release and secondary pointers do not', async () => {
+  const dom = page('<div id="app"><div class="header"><div class="search-input"></div></div><div class="category-main"><div class="category-part-container"></div></div></div>', 'https://mall.bilibili.com/category.html');
+  const {window} = dom;
+  const calls = [];
+  window.innerWidth = 400;
+  window.flutter_inappwebview = {callHandler:(_, data) => calls.push({...data})};
+  window.eval(source);
+  window.__piliMallAdapter.update({width:400,bottom:0,scrollEnabled:true,theme:{surface:'#fff'},homeStyle:'/* theme */'});
+  await frame(window);
+  const target = window.document.querySelector('.category-part-container');
+  const scroll = top => {
+    target.scrollTop = top;
+    target.dispatchEvent(new window.Event('scroll'));
+  };
+  pointer(window, target, 'pointerdown', 100);
+  pointer(window, target, 'pointermove', 60);
+  pointer(window, target, 'pointerdown', 100, false);
+  pointer(window, target, 'pointermove', 140, false);
+  pointer(window, target, 'pointercancel', 140, false);
+  scroll(40);
+  await frame(window);
+  pointer(window, target, 'pointercancel');
+  scroll(15);
+  await frame(window);
+  pointer(window, target, 'pointerup');
+  scroll(30);
+  target.dispatchEvent(new window.Event('scrollend'));
+  assert.deepEqual(calls, [
+    {delta:40,ended:false,top:false},
+    {delta:-25,ended:false,top:false},
+    {delta:0,ended:true,top:false},
+  ]);
+  dom.qaClose();
+});
+
+test('address relational selectors do not share a rule with other page families', () => {
+  const dom = page();
+  const style = dom.window.document.createElement('style');
+  style.textContent = fs.readFileSync('assets/mall/core.css', 'utf8');
+  dom.window.document.head.appendChild(style);
+  const rules = [...style.sheet.cssRules].filter(rule => rule.selectorText?.includes('.head:has(.icon-back)'));
+  assert.equal(rules.length, 2);
+  for (const {selectorText} of rules) {
+    assert.match(selectorText, /^html\[data-pp-page="address"\] \.head:has\(\.icon-back\)( \.title)?$/);
+  }
+  dom.qaClose();
+});
+
+test('geometry only updates CSS without reinjecting styles or rescanning the page', async () => {
+  const dom = page('<div id="app"></div>');
+  const {window} = dom;
+  window.innerWidth = 400;
+  window.__piliMallStyle = '/* boot stylesheet */';
+  window.__piliMallConfig = {width:400, bottom:90, theme:{surface:'#fff'}};
+  window.eval(source);
+  await frame(window);
+  const original = window.document.querySelector('#piliplus-mall-home');
+  let scans = 0;
+  const selector = window.document.querySelector.bind(window.document);
+  window.document.querySelector = (...args) => { scans++; return selector(...args); };
+  for (const height of [75, 45, 0]) {
+    window.__piliMallAdapter.update({width:400,bottom:height,theme:{surface:'#fff'}});
+    await frame(window);
+    assert.equal(window.document.documentElement.style.getPropertyValue('--pp-overlay'), `${height}px`);
+  }
+  assert.equal(scans, 0);
+  assert.equal(selector('#piliplus-mall-home'), original);
   dom.qaClose();
 });
 
@@ -203,7 +435,7 @@ test('re-injection is idempotent: one style, one observer and one set of listene
   await frame(dom.window);
   assert.equal(dom.window.document.querySelectorAll('#piliplus-mall-adapter').length, 1);
   assert.equal(observers, 1);
-  assert.deepEqual(listeners.sort(), ['popstate', 'resize']);
+  assert.deepEqual(listeners.sort(), ['flutterInAppWebViewPlatformReady', 'popstate', 'resize']);
   assert.equal(dom.window.history.pushState, pushState);
   dom.qaClose();
 });

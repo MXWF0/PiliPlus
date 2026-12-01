@@ -1,5 +1,7 @@
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -38,48 +40,32 @@ class SetSwitchItem extends StatefulWidget {
 }
 
 class _SetSwitchItemState extends State<SetSwitchItem> {
-  late bool val;
-
-  void _setVal() {
-    val = GStorage.setting.get(widget.setKey, defaultValue: widget.defaultVal);
-  }
-
-  @override
-  void didUpdateWidget(SetSwitchItem oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.setKey != widget.setKey) {
-      _setVal();
-    }
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _setVal();
-  }
+  bool get val =>
+      GStorage.setting.get(widget.setKey, defaultValue: widget.defaultVal);
 
   Future<void> switchChange([bool? value]) async {
-    val = value ?? !val;
+    final next = value ?? !val;
 
-    if (val && widget.setKey == SettingBoxKey.badCertificateCallback) {
-      val = await showConfirmDialog(
+    if (next && widget.setKey == SettingBoxKey.badCertificateCallback) {
+      final confirmed = await showConfirmDialog(
         context: context,
         title: const Text('确定禁用 SSL 证书验证？'),
         content: const Text('禁用容易受到中间人攻击'),
       );
-      if (!val) return;
+      if (!confirmed || !mounted) return;
     }
 
-    await GStorage.setting.put(widget.setKey, val);
-
-    widget.onChanged?.call(val);
+    await GStorage.putSetting(widget.setKey, next);
+    widget.onChanged?.call(next);
     if (widget.needReboot) SmartDialog.showToast('重启生效');
     if (mounted) setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
+    MxConfigScope.watch(context, MxConfigBus.domainOf(widget.setKey));
     final theme = Theme.of(context);
+    final rowStyle = WeekoRowStyle.maybeOf(context);
     final titleStyle =
         widget.titleStyle ??
         theme.textTheme.titleMedium!.copyWith(
@@ -88,7 +74,9 @@ class _SetSwitchItemState extends State<SetSwitchItem> {
               : null,
         );
     final subTitleStyle = theme.textTheme.labelMedium!.copyWith(
-      color: theme.colorScheme.outline,
+      color: rowStyle == null
+          ? theme.colorScheme.outline
+          : theme.colorScheme.onSurfaceVariant,
     );
 
     final switchBtn = Transform.scale(
@@ -100,11 +88,14 @@ class _SetSwitchItemState extends State<SetSwitchItem> {
       ),
     );
 
+    final title = Text(widget.title, style: titleStyle);
     Widget child(Widget? trailing) => ListTile(
-      contentPadding: widget.contentPadding,
+      contentPadding: rowStyle == null
+          ? widget.contentPadding
+          : WeekoStyle.rowPadding,
       enabled: widget.onTap == null ? true : val,
       onTap: widget.onTap == null ? switchChange : () => widget.onTap!(context),
-      title: Text(widget.title, style: titleStyle),
+      title: rowStyle?.title(title) ?? title,
       subtitle: widget.subtitle != null
           ? Text(widget.subtitle!, style: subTitleStyle)
           : null,
@@ -116,15 +107,19 @@ class _SetSwitchItemState extends State<SetSwitchItem> {
       return Row(
         children: [
           Expanded(child: child(null)),
-          SizedBox(
-            height: 25,
-            child: VerticalDivider(
-              width: 1,
-              color: theme.colorScheme.outline.withValues(alpha: .3),
+          if (rowStyle == null)
+            SizedBox(
+              height: 25,
+              child: VerticalDivider(
+                width: 1,
+                color: theme.colorScheme.outline.withValues(alpha: .3),
+              ),
             ),
-          ),
           Padding(
-            padding: const .only(left: 4, right: 24),
+            padding: EdgeInsets.only(
+              left: 4,
+              right: rowStyle == null ? 24 : WeekoStyle.rowInset,
+            ),
             child: switchBtn,
           ),
         ],

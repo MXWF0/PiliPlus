@@ -44,7 +44,6 @@ List<SettingsModel> get replySettings => [
     leading: Icon(Icons.message_outlined),
     setKey: SettingBoxKey.saveReply,
     defaultVal: true,
-    needReboot: true,
   ),
   const SwitchModel(
     title: '发评反诈',
@@ -63,12 +62,11 @@ List<SettingsModel> get replySettings => [
       setKey: SettingBoxKey.biliSendCommAntifraud,
       defaultVal: false,
     ),
-  SwitchModel(
+  const SwitchModel(
     title: '屏蔽带货评论',
-    leading: const Icon(CustomIcons.shopping_bag_not_interested),
+    leading: Icon(CustomIcons.shopping_bag_not_interested),
     setKey: SettingBoxKey.antiGoodsReply,
     defaultVal: false,
-    onChanged: (value) => ReplyGrpc.antiGoodsReply = value,
   ),
   const NormalModel(
     title: '屏蔽评论@数量',

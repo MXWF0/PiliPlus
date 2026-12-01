@@ -16,6 +16,9 @@ import 'package:PiliPlus/models_new/later/data.dart';
 import 'package:PiliPlus/models_new/later/list.dart';
 import 'package:PiliPlus/models_new/sub/sub/data.dart';
 import 'package:PiliPlus/models_new/sub/sub/list.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
+import 'package:PiliPlus/mx/design/theme_reveal.dart';
 import 'package:PiliPlus/pages/common/common_list_controller.dart';
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
@@ -47,42 +50,38 @@ class MineController extends GetxController with AccountMixin {
   static RxBool anonymity =
       (Accounts.account.isNotEmpty && !Accounts.heartbeat.isLogin).obs;
 
-  late final list = <({IconData icon, String title, VoidCallback onTap})>[
-    (
-      icon: CustomIcons.folderDownloadOutline,
-      title: '离线缓存',
-      onTap: () => Get.toNamed('/download'),
-    ),
-    (
-      icon: CustomIcons.history,
-      title: '观看记录',
-      onTap: () {
-        if (isLogin) {
-          Get.toNamed('/history');
-        }
-      },
-    ),
-    (
-      icon: CustomIcons.subscriptions_outlined,
-      title: '我的订阅',
-      onTap: () {
-        if (isLogin) {
-          Get.toNamed('/subscription');
-        }
-      },
-    ),
-    (
-      icon: CustomIcons.watch_later_outlined,
-      title: '稍后再看',
-      onTap: () {
-        if (isLogin) {
-          Get.toNamed('/later');
-        }
-      },
-    ),
-  ];
+  static const shortcuts =
+      <
+        ({
+          IconData icon,
+          String route,
+          MineTabType? collection,
+        })
+      >[
+        (
+          icon: CustomIcons.folderDownloadOutline,
+          route: '/download',
+          collection: null,
+        ),
+        (
+          icon: CustomIcons.history,
+          route: '/history',
+          collection: MineTabType.history,
+        ),
+        (
+          icon: CustomIcons.subscriptions_outlined,
+          route: '/subscription',
+          collection: MineTabType.sub,
+        ),
+        (
+          icon: CustomIcons.watch_later_outlined,
+          route: '/later',
+          collection: MineTabType.later,
+        ),
+      ];
 
-  late final Set<MineTabType> mineTabs;
+  late Set<MineTabType> mineTabs;
+  final _feedSettings = MxConfigBus.instance.revision(.feeds);
   FavCtr? favCtr;
   HistoryCtr? historyCtr;
   LaterCtr? laterCtr;
@@ -100,13 +99,13 @@ class MineController extends GetxController with AccountMixin {
     for (final tab in mineTabs) {
       switch (tab) {
         case .favorite:
-          favCtr = FavCtr();
+          favCtr ??= FavCtr();
         case .history:
-          historyCtr = HistoryCtr();
+          historyCtr ??= HistoryCtr();
         case .later:
-          laterCtr = LaterCtr();
+          laterCtr ??= LaterCtr();
         case .sub:
-          subCtr = SubCtr();
+          subCtr ??= SubCtr();
       }
     }
   }
@@ -115,12 +114,29 @@ class MineController extends GetxController with AccountMixin {
   void onInit() {
     super.onInit();
     _initTabs();
+    _feedSettings.addListener(_reloadTabs);
     final userInfoCache = Pref.userInfoCache;
     if (userInfoCache != null) {
       userInfo.value = userInfoCache;
       queryUserInfo();
       tabCtr().forEach((ctr) => ctr.queryData());
     }
+  }
+
+  void _reloadTabs() {
+    final previous = tabCtr().toSet();
+    _initTabs();
+    if (isLogin) {
+      for (final controller in tabCtr()) {
+        if (!previous.contains(controller)) controller.queryData();
+      }
+    }
+  }
+
+  @override
+  void onClose() {
+    _feedSettings.removeListener(_reloadTabs);
+    super.onClose();
   }
 
   bool get isLogin => accountService.isLogin.value;
@@ -176,18 +192,11 @@ class MineController extends GetxController with AccountMixin {
         alignment: Alignment.bottomCenter,
         builder: (context) {
           final theme = Theme.of(context);
-          final style = TextStyle(
-            color: theme.colorScheme.onSecondaryContainer,
-          );
-          return ColoredBox(
-            color: theme.colorScheme.secondaryContainer,
+          return WeekoSheetSurface(
+            expand: false,
+            showHandle: false,
             child: Padding(
-              padding: EdgeInsets.only(
-                top: 15,
-                left: 20,
-                right: 20,
-                bottom: MediaQuery.viewPaddingOf(context).bottom + 15,
-              ),
+              padding: const EdgeInsets.all(16),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -200,14 +209,19 @@ class MineController extends GetxController with AccountMixin {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  Text(
-                    '搜索不携带身份信息\n'
-                    '不产生查询或播放记录\n'
-                    '点赞等其它操作不受影响\n'
-                    '播放进度信息跟随视频取流\n'
-                    '上次观看分p信息跟随主账号\n'
-                    '(前往隐私设置了解详情)',
-                    style: theme.textTheme.bodySmall,
+                  WeekoCard(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(
+                        '搜索不携带身份信息\n'
+                        '不产生查询或播放记录\n'
+                        '点赞等其它操作不受影响\n'
+                        '播放进度信息跟随视频取流\n'
+                        '上次观看分p信息跟随主账号\n'
+                        '(前往隐私设置了解详情)',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
                   ),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -217,7 +231,8 @@ class MineController extends GetxController with AccountMixin {
                           SmartDialog.dismiss(result: true);
                           SmartDialog.showToast('已设为永久无痕模式');
                         },
-                        child: Text('保存为永久', style: style),
+                        style: WeekoStyle.actionStyle(context),
+                        child: const Text('保存为永久'),
                       ),
                       const SizedBox(width: 10),
                       TextButton(
@@ -225,7 +240,8 @@ class MineController extends GetxController with AccountMixin {
                           SmartDialog.dismiss();
                           SmartDialog.showToast('已设为临时无痕模式');
                         },
-                        child: Text('仅本次（默认）', style: style),
+                        style: WeekoStyle.actionStyle(context, filled: true),
+                        child: const Text('仅本次（默认）'),
                       ),
                     ],
                   ),
@@ -253,15 +269,11 @@ class MineController extends GetxController with AccountMixin {
         alignment: Alignment.bottomCenter,
         builder: (context) {
           final theme = Theme.of(context);
-          return ColoredBox(
-            color: theme.colorScheme.secondaryContainer,
+          return WeekoSheetSurface(
+            expand: false,
+            showHandle: false,
             child: Padding(
-              padding: EdgeInsets.only(
-                top: 15,
-                left: 20,
-                right: 20,
-                bottom: MediaQuery.viewPaddingOf(context).bottom + 15,
-              ),
+              padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
                   const Icon(MdiIcons.incognitoOff, size: 20),
@@ -278,9 +290,11 @@ class MineController extends GetxController with AccountMixin {
 
   void onChangeTheme() {
     final newVal = nextThemeType;
-    themeType.value = newVal;
-    GStorage.setting.put(SettingBoxKey.themeMode, newVal.index);
-    Get.changeThemeMode(ThemeUtils.themeMode = newVal.toThemeMode);
+    ThemeReveal.change(newVal.toThemeMode, () {
+      themeType.value = newVal;
+      GStorage.setting.put(SettingBoxKey.themeMode, newVal.index);
+      Get.changeThemeMode(ThemeUtils.themeMode = newVal.toThemeMode);
+    });
   }
 
   void push(String name) {
@@ -329,6 +343,17 @@ const _ps = 20;
 mixin MineRefreshMixin<R, T> on CommonListController<R, T> {
   int? count;
 
+  Object itemKey(T item);
+
+  @override
+  void handleListResponse(List<T> dataList) {
+    final seen = <Object>{};
+    if (loadingState.value.dataOrNull case final previous? when page > 1) {
+      seen.addAll(previous.map(itemKey));
+    }
+    dataList.removeWhere((item) => !seen.add(itemKey(item)));
+  }
+
   @override
   void checkIsEnd(int length) {
     if (count != null && length >= count!) {
@@ -349,6 +374,9 @@ mixin MineRefreshMixin<R, T> on CommonListController<R, T> {
 class FavCtr extends CommonListController<FavFolderData, FavFolderInfo>
     with MineRefreshMixin {
   @override
+  Object itemKey(FavFolderInfo item) => item.id;
+
+  @override
   List<FavFolderInfo>? getDataList(FavFolderData response) {
     count = response.count;
     if (response.hasMore == false) isEnd = true;
@@ -367,6 +395,10 @@ class HistoryCtr extends CommonListController<HistoryData, HistoryItemModel>
     with MineRefreshMixin {
   int? viewAt;
   int? max;
+
+  @override
+  Object itemKey(HistoryItemModel item) =>
+      (item.history.business, item.history.oid);
 
   @override
   List<HistoryItemModel>? getDataList(HistoryData response) {
@@ -402,6 +434,9 @@ class HistoryCtr extends CommonListController<HistoryData, HistoryItemModel>
 class LaterCtr extends CommonListController<LaterData, LaterItemModel>
     with MineRefreshMixin {
   @override
+  Object itemKey(LaterItemModel item) => (item.aid, item.cid);
+
+  @override
   List<LaterItemModel>? getDataList(LaterData response) {
     count = response.count;
     return response.list;
@@ -417,6 +452,9 @@ class LaterCtr extends CommonListController<LaterData, LaterItemModel>
 
 class SubCtr extends CommonListController<SubData, SubItemModel>
     with MineRefreshMixin {
+  @override
+  Object itemKey(SubItemModel item) => (item.type, item.id);
+
   @override
   List<SubItemModel>? getDataList(SubData response) {
     count = response.count;

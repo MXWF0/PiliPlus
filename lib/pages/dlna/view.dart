@@ -5,9 +5,13 @@ import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
+import 'package:PiliPlus/mx/dlna/dlna_remote_controller.dart';
+import 'package:PiliPlus/mx/dlna/dlna_remote_panel.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/dlna_utils.dart';
 import 'package:PiliPlus/utils/permission_handler.dart';
+import 'package:PiliPlus/utils/utils.dart';
 import 'package:dlna_dart/dlna.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
@@ -22,14 +26,21 @@ class DLNAPage extends StatefulWidget {
 class _DLNAPageState extends State<DLNAPage> {
   final _searcher = DLNAManager();
   final Map<String, DLNADevice> _deviceList = {};
-  late final _url = Get.parameters['url']!;
-  late final _title = Get.parameters['title'];
+  late final DlnaCastRequest _request = switch (Get.arguments) {
+    final DlnaCastRequest request => request,
+    _ => DlnaCastRequest(
+      media: (
+        url: Get.parameters['url']!,
+        title: Get.parameters['title'] ?? '投屏视频',
+      ),
+    ),
+  };
 
   Timer? _timer;
   bool _isSearching = false;
   PermissionStatus? _permissionStatus;
   String? _searchError;
-  DLNADevice? _lastDevice;
+  DlnaRemoteController? _remote;
   String? _lastDeviceKey;
 
   @override
@@ -44,7 +55,6 @@ class _DLNAPageState extends State<DLNAPage> {
     _permissionStatus = null;
     _searchError = null;
     if (!isInit && mounted) {
-      _lastDevice = null;
       _deviceList.clear();
       setState(() {});
     }
@@ -65,7 +75,8 @@ class _DLNAPageState extends State<DLNAPage> {
           setState(() {});
         }
       }
-    } catch (_) {
+    } on Exception catch (error, stack) {
+      Utils.reportError(error, stack);
       _searchError = '搜索设备失败，请检查网络后重试';
     } finally {
       _timer?.cancel();
@@ -79,13 +90,29 @@ class _DLNAPageState extends State<DLNAPage> {
     }
   }
 
+  Future<void> _connect(String key, DLNADevice device) async {
+    final previous = _remote;
+    if (previous?.busy == true || key == _lastDeviceKey) return;
+    normalizeLegacyDlnaControlUrls(device);
+    final remote = DlnaRemoteController(device, _request);
+    setState(() {
+      _remote = remote;
+      _lastDeviceKey = key;
+    });
+    if (previous != null) {
+      if (previous.playing) await previous.playPause();
+      previous.dispose();
+    }
+    if (!mounted || _remote != remote) return;
+    await remote.connect();
+  }
+
   @override
   void dispose() {
     _timer?.cancel();
     _timer = null;
     _searcher.stop();
-    _lastDevice = null;
-    _lastDeviceKey = null;
+    _remote?.dispose();
     super.dispose();
   }
 
@@ -107,6 +134,13 @@ class _DLNAPageState extends State<DLNAPage> {
       body: CustomScrollView(
         slivers: [
           if (_isSearching) linearLoading,
+          if (_remote case final remote?)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.all(WeekoStyle.pageInset),
+                child: DlnaRemotePanel(remote: remote),
+              ),
+            ),
           ViewSliverSafeArea(sliver: _buildBody(colorScheme)),
         ],
       ),
@@ -131,31 +165,25 @@ class _DLNAPageState extends State<DLNAPage> {
       );
     }
     if (_deviceList.isNotEmpty) {
-      final keys = _deviceList.keys.toList();
-      return SliverList.builder(
-        itemCount: keys.length,
-        itemBuilder: (context, index) {
-          final key = keys[index];
-          final device = _deviceList[key]!;
-          final isCurr = key == _lastDeviceKey;
-          return ListTile(
-            title: Text(
-              device.info.friendlyName,
-              style: isCurr ? TextStyle(color: colorScheme.primary) : null,
+      return SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.all(WeekoStyle.pageInset),
+          child: WeekoSection(
+            title: '局域网设备',
+            child: Column(
+              children: [
+                for (final entry in _deviceList.entries)
+                  ListTile(
+                    title: Text(entry.value.info.friendlyName),
+                    subtitle: Text(entry.key),
+                    selectedColor: colorScheme.primary,
+                    selected: entry.key == _lastDeviceKey,
+                    onTap: () => _connect(entry.key, entry.value),
+                  ),
+              ],
             ),
-            subtitle: Text(key),
-            onTap: () async {
-              if (isCurr) return;
-              normalizeLegacyDlnaControlUrls(device);
-              _lastDevice?.pause();
-              _lastDevice = device;
-              _lastDeviceKey = key;
-              setState(() {});
-              await device.setUrl(_url, title: _title ?? '');
-              await device.play();
-            },
-          );
-        },
+          ),
+        ),
       );
     }
     return const SliverToBoxAdapter();

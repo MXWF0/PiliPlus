@@ -331,19 +331,24 @@ class RefreshIndicatorState extends State<RefreshIndicator>
       setState(() {
         _status = RefreshIndicatorStatus.drag;
       });
-      return false;
     }
     if (notification is ScrollUpdateNotification) {
       if (_status == RefreshIndicatorStatus.drag) {
-        _dragOffset = _dragOffset! - notification.scrollDelta!;
-        _checkDragOffset();
-
-        if (notification.dragDetails == null &&
-            _valueColor.value!.a == _effectiveValueColor.a) {
-          // On iOS start the refresh when the Scrollable bounces back from the
-          // overscroll (ScrollNotification indicating this don't have dragDetails
-          // because the scroll activity is not directly triggered by a drag).
-          _show();
+        final metrics = notification.metrics;
+        final delta = notification.scrollDelta!;
+        final drag = notification.dragDetails;
+        if (drag == null) {
+          // Use the armed state at release, before the spring shrinks the pull.
+          if (_valueColor.value!.a == _effectiveValueColor.a) _show();
+        } else {
+          if (metrics.pixels < metrics.minScrollExtent &&
+              metrics.pixels - delta <= metrics.minScrollExtent) {
+            // Measure the finger travel while the content moves with resistance.
+            _dragOffset = _dragOffset! + drag.delta.dy;
+          } else {
+            _dragOffset = metrics.extentBefore == 0 ? _dragOffset! - delta : 0;
+          }
+          _checkDragOffset();
         }
       }
     } else if (notification is OverscrollNotification) {
@@ -538,26 +543,21 @@ class RefreshIndicatorState extends State<RefreshIndicator>
             ),
     );
 
-    if (PlatformUtils.isDarwin) {
-      if (widget.isClampingScrollPhysics) {
-        return ScrollConfiguration(
-          behavior: RefreshScrollBehavior(
-            scrollPhysics: RefreshScrollPhysicsIOS(
-              parent: const RangeMaintainingScrollPhysics(),
-              onDrag: _onDrag,
-            ),
-          ),
-          child: child,
-        );
-      }
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (!widget.isClampingScrollPhysics && !reduceMotion) {
       return child;
     }
     return ScrollConfiguration(
       behavior: RefreshScrollBehavior(
-        scrollPhysics: RefreshScrollPhysics(
-          parent: const RangeMaintainingScrollPhysics(),
-          onDrag: _onDrag,
-        ),
+        scrollPhysics: PlatformUtils.isDarwin && !reduceMotion
+            ? RefreshScrollPhysicsIOS(
+                parent: const RangeMaintainingScrollPhysics(),
+                onDrag: _onDrag,
+              )
+            : RefreshScrollPhysics(
+                parent: const RangeMaintainingScrollPhysics(),
+                onDrag: _onDrag,
+              ),
       ),
       child: child,
     );

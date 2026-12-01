@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:PiliPlus/models/common/search/user_search_type.dart';
 import 'package:PiliPlus/models/search/result.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
 import 'package:PiliPlus/pages/search_panel/controller.dart';
 import 'package:get/get.dart';
@@ -27,72 +28,92 @@ class SearchUserController
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
       constraints: BoxConstraints(
         maxWidth: min(640, MediaQuery.shortestSideOf(context)),
       ),
       builder: (context) {
         final theme = Theme.of(context);
-        return SingleChildScrollView(
-          padding: EdgeInsets.only(
-            top: 20,
-            left: 16,
-            right: 16,
-            bottom: 100 + MediaQuery.viewPaddingOf(context).bottom,
-          ),
+        return WeekoSheetSurface(
+          expand: false,
           child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: .min,
             children: [
-              const SizedBox(height: 10),
-              const Text('用户粉丝数及等级排序顺序', style: TextStyle(fontSize: 16)),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: UserOrderType.values.map(
-                  (e) {
-                    final isCurr = e == userOrderType!.value;
-                    return SearchText(
-                      text: e.label,
-                      onTap: (_) {
-                        userOrderType!.value = e;
-                        order = e.order;
-                        onSortSearch(label: e.label);
-                      },
-                      bgColor: isCurr
-                          ? theme.colorScheme.secondaryContainer
-                          : null,
-                      textColor: isCurr
-                          ? theme.colorScheme.onSecondaryContainer
-                          : null,
-                    );
-                  },
-                ).toList(),
-              ),
-              const SizedBox(height: 20),
-              const Text('用户分类', style: TextStyle(fontSize: 16)),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: UserType.values.map(
-                  (e) {
-                    final isCurr = e == userType!.value;
-                    return SearchText(
-                      text: e.label,
-                      onTap: (_) {
-                        userType!.value = e;
-                        onSortSearch(label: e.label);
-                      },
-                      bgColor: isCurr
-                          ? theme.colorScheme.secondaryContainer
-                          : null,
-                      textColor: isCurr
-                          ? theme.colorScheme.onSecondaryContainer
-                          : null,
-                    );
-                  },
-                ).toList(),
+              const WeekoSheetHeader(title: '筛选'),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(
+                    WeekoStyle.pageInset,
+                    4,
+                    WeekoStyle.pageInset,
+                    20,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 16,
+                    children: [
+                      WeekoSection(
+                        title: '用户粉丝数及等级排序顺序',
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: UserOrderType.values.map(
+                              (e) {
+                                final isCurr = e == userOrderType!.value;
+                                return SearchText(
+                                  text: e.label,
+                                  onTap: (_) {
+                                    userOrderType!.value = e;
+                                    order = e.order;
+                                    onSortSearch(label: e.label);
+                                  },
+                                  bgColor: isCurr
+                                      ? theme.colorScheme.secondaryContainer
+                                      : null,
+                                  textColor: isCurr
+                                      ? theme.colorScheme.onSecondaryContainer
+                                      : null,
+                                );
+                              },
+                            ).toList(),
+                          ),
+                        ),
+                      ),
+                      WeekoSection(
+                        title: '用户分类',
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: UserType.values.map(
+                              (e) {
+                                final isCurr = e == userType!.value;
+                                return SearchText(
+                                  text: e.label,
+                                  onTap: (_) {
+                                    userType!.value = e;
+                                    onSortSearch(label: e.label);
+                                  },
+                                  bgColor: isCurr
+                                      ? theme.colorScheme.secondaryContainer
+                                      : null,
+                                  textColor: isCurr
+                                      ? theme.colorScheme.onSecondaryContainer
+                                      : null,
+                                );
+                              },
+                            ).toList(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ],
           ),

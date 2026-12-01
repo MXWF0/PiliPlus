@@ -157,8 +157,12 @@ class _LiveRoomPageState extends State<LiveRoomPage>
   }
 
   Future<void> _onPopNext() async {
-    if (!plPlayerController.isLive) {
-      plPlayerController.isLive = true;
+    final wasLive = plPlayerController.isLive;
+    plPlayerController.usePlaybackMode(
+      isLive: true,
+      onlyPlayAudio: liveController.onlyPlayAudio,
+    );
+    if (!wasLive) {
       liveController.isLoaded.refresh();
     }
     plPlayerController.danmakuController = liveController.danmakuController;

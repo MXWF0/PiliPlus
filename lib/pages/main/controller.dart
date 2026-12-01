@@ -5,16 +5,21 @@ import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/grpc/dyn.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/msg.dart';
+import 'package:PiliPlus/models/common/bar_hide_type.dart';
 import 'package:PiliPlus/models/common/dynamic/dynamic_badge_mode.dart';
 import 'package:PiliPlus/models/common/home_tab_type.dart';
 import 'package:PiliPlus/models/common/msg/msg_unread_type.dart';
 import 'package:PiliPlus/models/common/nav_bar_config.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
+import 'package:PiliPlus/mx/config/navigation_order.dart';
 import 'package:PiliPlus/pages/dynamics/controller.dart';
 import 'package:PiliPlus/pages/home/controller.dart';
 import 'package:PiliPlus/pages/mine/view.dart';
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
+import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/update.dart';
 import 'package:collection/collection.dart';
@@ -22,8 +27,7 @@ import 'package:easy_debounce/easy_throttle.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
-class MainController extends GetxController
-    with GetSingleTickerProviderStateMixin, AccountMixin {
+class MainController extends GetxController with AccountMixin {
   @override
   final AccountService accountService = Get.find<AccountService>();
 
@@ -31,10 +35,18 @@ class MainController extends GetxController
 
   RxDouble? barOffset;
   RxBool? showBottomBar;
-  late final bool hideBottomBar;
-  late final barHideType = Pref.barHideType;
+  bool hideBottomBar = false;
+  BarHideType get barHideType => Pref.barHideType;
   bool useBottomNav = true;
-  late dynamic controller;
+  final _syncOffset = 0.0.obs;
+  final _instantBottom = true.obs;
+  late var _barConfig = (
+    Pref.useSideBar,
+    Pref.hideTopBar,
+    Pref.hideBottomBar,
+    Pref.barHideType,
+  );
+  final _navigation = MxConfigBus.instance.revision(.navigation);
   final RxInt selectedIndex = 0.obs;
   Future<bool> Function()? mallGoBack;
   final bottomNavHeight = 0.0.obs;
@@ -69,12 +81,12 @@ class MainController extends GetxController
   late final RxnString msgUnReadCount = RxnString(null);
   late int lastCheckUnreadAt = 0;
 
-  final enableMYBar = Pref.enableMYBar;
-  late final floatingNavBar = Pref.floatingNavBar;
-  final useSideBar = Pref.useSideBar;
-  final hideSideBarLabel = Pref.hideSideBarLabel;
-  final mainTabBarView = Pref.mainTabBarView;
-  late final optTabletNav = Pref.optTabletNav;
+  bool get enableMYBar => Pref.enableMYBar;
+  bool get floatingNavBar => Pref.floatingNavBar;
+  bool get useSideBar => Pref.useSideBar;
+  bool get hideSideBarLabel => Pref.hideSideBarLabel;
+  bool get mainTabBarView => Pref.mainTabBarView;
+  bool get optTabletNav => Pref.optTabletNav;
 
   late bool directExitOnBack = Pref.directExitOnBack;
 
@@ -84,50 +96,31 @@ class MainController extends GetxController
   @override
   void onInit() {
     super.onInit();
-    if (Pref.autoUpdate) {
-      Update.checkUpdate();
-    }
-
     setNavBarConfig();
 
-    controller = mainTabBarView
-        ? TabController(
-            vsync: this,
-            initialIndex: selectedIndex.value,
-            length: navigationBars.length,
-          )
-        : PageController(initialPage: selectedIndex.value);
-
-    hideBottomBar =
-        !useSideBar && navigationBars.length > 1 && Pref.hideBottomBar;
-    if (hideBottomBar) {
-      switch (barHideType) {
-        case .instant:
-          showBottomBar = RxBool(true);
-        case .sync:
-          barOffset ??= RxDouble(0.0);
-      }
-    }
+    _configureBars();
+    _navigation.addListener(_navigationChanged);
 
     dynamicBadgeMode = Pref.dynamicBadgeMode;
 
     hasDyn = navigationBars.contains(NavigationBarType.dynamics);
-    if (dynamicBadgeMode != DynamicBadgeMode.hidden) {
-      if (hasDyn && navigationBars[selectedIndex.value] != .dynamics) {
+    hasHome = navigationBars.contains(NavigationBarType.home);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (isClosed) return;
+      if (Pref.autoUpdate) Update.checkUpdate();
+      if (dynamicBadgeMode != .hidden &&
+          hasDyn &&
+          navigationBars[selectedIndex.value] != .dynamics) {
         if (checkDynamic) {
           _lastCheckDynamicAt = DateTime.now().millisecondsSinceEpoch;
         }
         getUnreadDynamic();
       }
-    }
-
-    hasHome = navigationBars.contains(NavigationBarType.home);
-    if (msgBadgeMode != DynamicBadgeMode.hidden) {
-      if (hasHome) {
+      if (msgBadgeMode != .hidden && hasHome) {
         lastCheckUnreadAt = DateTime.now().millisecondsSinceEpoch;
         queryUnreadMsg();
       }
-    }
+    });
   }
 
   Future<int> _msgUnread() async {
@@ -237,9 +230,48 @@ class MainController extends GetxController
   }
 
   void setNavBarConfig() {
-    navigationBars = NavigationBarType.defaultOrder;
+    navigationBars = _readOrder();
     final defPage = Pref.defaultHomePage;
     selectedIndex.value = math.max(0, navigationBars.indexOf(defPage));
+  }
+
+  List<NavigationBarType> _readOrder() => mxNavigationOrder(
+    GStorage.setting.get(SettingBoxKey.navBarSort),
+    NavigationBarType.values,
+    fixedOrder: NavigationBarType.defaultOrder,
+  );
+
+  void _configureBars() {
+    final (sidebar, hideTop, hideBottom, mode) = _barConfig;
+    hideBottomBar = !sidebar && hideBottom;
+    barOffset = !sidebar && (hideTop || hideBottom) && mode == .sync
+        ? _syncOffset
+        : null;
+    showBottomBar = hideBottomBar && mode == .instant ? _instantBottom : null;
+    restoreBars();
+  }
+
+  void _navigationChanged() {
+    final order = _readOrder();
+    if (!const ListEquality<NavigationBarType>().equals(
+      order,
+      navigationBars,
+    )) {
+      final active = navigationBars[selectedIndex.value];
+      navigationBars = order;
+      final index = order.indexOf(active);
+      selectedIndex.value = index;
+    }
+    final config = (
+      Pref.useSideBar,
+      Pref.hideTopBar,
+      Pref.hideBottomBar,
+      Pref.barHideType,
+    );
+    if (config != _barConfig) {
+      _barConfig = config;
+      _configureBars();
+    }
   }
 
   void checkDefaultSearch([bool shouldCheck = false]) {
@@ -273,11 +305,10 @@ class MainController extends GetxController
     }
   }
 
-  int? _mineIndex;
   void toMinePage() {
-    _mineIndex ??= navigationBars.indexOf(NavigationBarType.mine);
-    if (_mineIndex != -1) {
-      setIndex(_mineIndex!);
+    final mineIndex = navigationBars.indexOf(NavigationBarType.mine);
+    if (mineIndex != -1) {
+      setIndex(mineIndex);
     } else {
       Get.to(
         const Material(
@@ -299,11 +330,6 @@ class MainController extends GetxController
     }
     if (value != selectedIndex.value) {
       selectedIndex.value = value;
-      if (mainTabBarView) {
-        controller.animateTo(value);
-      } else {
-        controller.jumpToPage(value);
-      }
       if (currentNav == NavigationBarType.home) {
         checkDefaultSearch();
         checkUnread();
@@ -358,9 +384,10 @@ class MainController extends GetxController
 
   @override
   void onClose() {
+    _navigation.removeListener(_navigationChanged);
     bottomNavVisibility.dispose();
-    barOffset?.close();
-    controller.dispose();
+    _syncOffset.close();
+    _instantBottom.close();
     super.onClose();
   }
 

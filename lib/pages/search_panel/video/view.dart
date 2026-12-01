@@ -49,7 +49,7 @@ class _SearchVideoPanelState
 mixin SearchVideoPanelMixin<S extends SearchVideoPanel>
     on
         CommonSearchPanelState<S, SearchVideoData, SearchVideoItemModel>,
-        GridMixin {
+        GridMixin<S> {
   @override
   SearchVideoController get controller;
 

@@ -4,12 +4,13 @@ import 'package:PiliPlus/models/common/video/video_decode_type.dart';
 import 'package:PiliPlus/models/video/play/url.dart'
     show AudioItem, VideoItem, FormatItem;
 import 'package:PiliPlus/models_new/live/live_room_play_info/codec.dart';
+import 'package:PiliPlus/mx/player/playback_failover.dart';
 import 'package:PiliPlus/utils/extension/iterable_ext.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter/foundation.dart' show kDebugMode, debugPrint;
 
 abstract final class VideoUtils {
-  static CDNService cdnService = Pref.defaultCDNService;
+  static CDNService get cdnService => Pref.defaultCDNService;
   static String? liveCdnUrl = Pref.liveCdnUrl;
   static bool disableAudioCDN = Pref.disableAudioCDN;
 
@@ -107,6 +108,36 @@ abstract final class VideoUtils {
   static String getLiveCdnUrl(CodecItem e, {int index = 0}) {
     final urlInfo = e.urlInfo.getOrFirst(index);
     return (liveCdnUrl ?? urlInfo.host) + e.baseUrl + urlInfo.extra;
+  }
+
+  static List<String> playbackUrls(
+    Iterable<String> urls, {
+    bool isAudio = false,
+  }) => {
+    getCdnUrl(urls, isAudio: isAudio),
+    ...urls,
+    if (!(isAudio && disableAudioCDN))
+      for (final cdn in [CDNService.ali, CDNService.hw])
+        getCdnUrl(urls, defaultCDNService: cdn, isAudio: isAudio),
+  }.where((url) => url.isNotEmpty).toList();
+
+  static List<PlaybackLine> backupPlaybackLines(
+    List<String> videos,
+    List<String> audios,
+  ) {
+    if (videos.isEmpty) return const [];
+    final main = (video: videos.first, audio: audios.firstOrNull);
+    return <PlaybackLine>{
+      for (var i = 1; i < videos.length || i < audios.length; i++)
+        (
+          video: i < videos.length ? videos[i] : main.video,
+          audio: i < audios.length ? audios[i] : main.audio,
+        ),
+      if (videos.length > 1 && audios.length > 1) ...[
+        (video: videos[1], audio: main.audio),
+        (video: main.video, audio: audios[1]),
+      ],
+    }.toList();
   }
 
   static VideoDecodeFormatType selectCodec(

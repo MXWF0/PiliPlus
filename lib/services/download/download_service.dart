@@ -17,18 +17,26 @@ import 'package:PiliPlus/models_new/video/video_detail/data.dart';
 import 'package:PiliPlus/models_new/video/video_detail/episode.dart' as ugc;
 import 'package:PiliPlus/models_new/video/video_detail/page.dart';
 import 'package:PiliPlus/models_new/video/video_play_info/subtitle.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
+import 'package:PiliPlus/mx/download/download_progress.dart';
+import 'package:PiliPlus/mx/download/download_rate_limiter.dart';
+import 'package:PiliPlus/mx/download/task_pool.dart';
 import 'package:PiliPlus/services/download/download_manager.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
+import 'package:PiliPlus/utils/connectivity_utils.dart';
 import 'package:PiliPlus/utils/danmaku_utils.dart';
 import 'package:PiliPlus/utils/extension/file_ext.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/subtitle_utils.dart';
+import 'package:PiliPlus/utils/utils.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart'
     show kDebugMode, debugPrint, VoidCallback;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -43,25 +51,24 @@ class DownloadService extends GetxService {
   static const _indexFile = 'index.json';
   static const _maxDanmakuConcurrency = 4;
 
-  final _downloadLock = Lock();
+  final _entryChanges = Lock();
+  final _metadataWrites = Lock();
+  final _rateLimiter = DownloadRateLimiter();
+  final _notification = MxDownloadProgress();
+  late final _pool = DownloadTaskPool(
+    Pref.downloadConcurrency,
+    onChanged: _poolChanged,
+    onError: (cid, error, stack) => Utils.reportError(error, stack),
+  );
+  StreamSubscription<bool>? _wifiSubscription;
+  bool _hasWifi = false;
+  int _wifiRevision = 0;
+
+  bool isScheduled(int cid) => _pool.contains(cid);
 
   final flagNotifier = SetNotifier();
   final waitDownloadQueue = RxList<BiliDownloadEntryInfo>();
   final downloadList = <BiliDownloadEntryInfo>[];
-
-  int? _curCid;
-  int? get curCid => _curCid;
-  final curDownload = Rxn<BiliDownloadEntryInfo>();
-  void _updateCurStatus(DownloadStatus status) {
-    if (curDownload.value != null) {
-      curDownload
-        ..value!.status = status
-        ..refresh();
-    }
-  }
-
-  DownloadManager? _downloadManager;
-  DownloadManager? _audioDownloadManager;
 
   late Future<void> waitForInitialization;
 
@@ -75,14 +82,94 @@ class DownloadService extends GetxService {
   void onInit() {
     super.onInit();
     initDownloadList();
+    MxConfigBus.instance.revision(.downloads).addListener(_applyPreferences);
+    _applyPreferences();
+    if (PlatformUtils.isMobile) {
+      _wifiSubscription = ConnectivityUtils.wifiChanges.listen(
+        _onWifi,
+        onError: Utils.reportError,
+      );
+      _readWifi();
+    }
+  }
+
+  Future<void> _readWifi() async {
+    final revision = _wifiRevision;
+    try {
+      final connected = await ConnectivityUtils.connectedToWifi;
+      if (!isClosed && revision == _wifiRevision) _onWifi(connected);
+    } on Exception catch (error, stack) {
+      Utils.reportError(error, stack);
+    }
+  }
+
+  void _onWifi(bool connected) {
+    ++_wifiRevision;
+    _hasWifi = connected;
+    _applyPreferences();
+  }
+
+  void _applyPreferences() {
+    final allowed =
+        !PlatformUtils.isMobile || !Pref.downloadWifiOnly || _hasWifi;
+    if (!allowed && _pool.allowed && _pool.scheduled.isNotEmpty) {
+      SmartDialog.showToast('仅 Wi-Fi 下载已暂停，连接 Wi-Fi 后自动继续');
+    }
+    _pool
+      ..allowed = allowed
+      ..limit = Pref.downloadConcurrency;
+    _rateLimiter.bytesPerSecond = Pref.downloadRateLimit * 1024 * 1024;
+  }
+
+  void _poolChanged() {
+    for (final entry in waitDownloadQueue) {
+      if (_pool.contains(entry.cid) && !_pool.allowed) {
+        entry.status = .waitWifi;
+      } else if (entry.status == DownloadStatus.waitWifi) {
+        entry.status = _pool.contains(entry.cid) ? .wait : .pause;
+      }
+    }
+    waitDownloadQueue.refresh();
+    _updateNotification();
+  }
+
+  void _updateNotification() {
+    final active = waitDownloadQueue.where(
+      (entry) =>
+          _pool.allowed &&
+          _pool.isRunning(entry.cid) &&
+          _pool.contains(entry.cid),
+    );
+    var downloaded = 0;
+    var total = 0;
+    for (final entry in active) {
+      total += entry.totalBytes;
+      downloaded += entry.downloadedBytes;
+    }
+    _notification.update(
+      active.length,
+      total == 0 ? null : (100 * downloaded ~/ total).clamp(0, 100),
+    );
+  }
+
+  @override
+  void onClose() {
+    MxConfigBus.instance.revision(.downloads).removeListener(_applyPreferences);
+    _wifiSubscription?.cancel();
+    for (final cid in _pool.scheduled.toList()) {
+      _pool.remove(cid);
+    }
+    _notification.update(0, null);
+    super.onClose();
   }
 
   void initDownloadList() {
-    waitForInitialization = _readDownloadList();
+    waitForInitialization = _entryChanges.synchronized(_readDownloadList);
   }
 
   Future<void> _readDownloadList() async {
     downloadList.clear();
+    waitDownloadQueue.removeWhere((entry) => !_pool.contains(entry.cid));
     final downloadDir = Directory(await _getDownloadPath());
     await for (final dir in downloadDir.list()) {
       if (dir is Directory) {
@@ -118,7 +205,9 @@ class DownloadService extends GetxService {
                   ..entryDirPath = entryDirPath;
             if (entry.isCompleted) {
               result.add(entry);
-            } else {
+            } else if (!waitDownloadQueue.any(
+              (item) => item.cid == entry.cid,
+            )) {
               waitDownloadQueue.add(entry..status = DownloadStatus.wait);
             }
           } catch (_) {
@@ -266,20 +355,26 @@ class DownloadService extends GetxService {
     _createDownload(entry);
   }
 
-  Future<void> _createDownload(BiliDownloadEntryInfo entry) async {
-    final entryDir = await _getDownloadEntryDir(entry);
-    final entryDirPath = entryDir.path;
-    final entryJsonFile = File(path.join(entryDirPath, _entryFile));
-    await entryJsonFile.writeAsString(jsonEncode(entry.toJson()));
-    entry
-      ..pageDirPath = entryDir.parent.path
-      ..entryDirPath = entryDirPath
-      ..status = DownloadStatus.wait;
-    waitDownloadQueue.add(entry);
-    if (curDownload.value?.status.isDownloading != true) {
-      queueDownload(entry);
-    }
-  }
+  Future<void> _createDownload(BiliDownloadEntryInfo entry) =>
+      _entryChanges.synchronized(() async {
+        if (waitDownloadQueue.any((item) => item.cid == entry.cid) ||
+            downloadList.any((item) => item.cid == entry.cid)) {
+          return;
+        }
+        try {
+          final entryDir = await _getDownloadEntryDir(entry);
+          entry
+            ..pageDirPath = entryDir.parent.path
+            ..entryDirPath = entryDir.path
+            ..status = DownloadStatus.wait;
+          await _updateBiliDownloadEntryJson(entry);
+          waitDownloadQueue.add(entry);
+          queueDownload(entry);
+        } on Exception catch (error, stack) {
+          Utils.reportError(error, stack);
+          SmartDialog.showToast('无法创建缓存任务，请检查存储空间');
+        }
+      });
 
   Future<Directory> _getDownloadEntryDir(BiliDownloadEntryInfo entry) async {
     late final String dirName;
@@ -308,30 +403,18 @@ class DownloadService extends GetxService {
     return dir.path;
   }
 
-  Future<void> queueDownload(BiliDownloadEntryInfo entry) {
-    return _downloadLock.synchronized(() => _prepareDownload(entry));
-  }
-
-  Future<void> _prepareDownload(BiliDownloadEntryInfo entry) async {
-    await _downloadManager?.cancel(isDelete: false);
-    await _audioDownloadManager?.cancel(isDelete: false);
-    _downloadManager = null;
-    _audioDownloadManager = null;
-    if (curDownload.value case final curEntry?) {
-      if (curEntry.status.isDownloading) {
-        curEntry.status = .pause;
-      }
-    }
-
-    _curCid = entry.cid;
-    curDownload.value = entry;
-    waitDownloadQueue.refresh();
-    await _startDownload(entry);
+  void queueDownload(BiliDownloadEntryInfo entry) {
+    if (entry.isCompleted || _pool.contains(entry.cid)) return;
+    entry.status = _pool.allowed ? .wait : .waitWifi;
+    _notification.requestPermission();
+    _pool.enqueue(entry.cid, (token) => _startDownload(entry, token));
+    if (!_pool.allowed) SmartDialog.showToast('连接 Wi-Fi 后开始缓存');
   }
 
   Future<bool> downloadDanmaku({
     required BiliDownloadEntryInfo entry,
     bool isUpdate = false,
+    CancelToken? token,
   }) async {
     final cid = entry.pageData?.cid ?? entry.source?.cid;
     if (cid == null) return false;
@@ -340,9 +423,6 @@ class DownloadService extends GetxService {
     );
     if (isUpdate || !danmakuFile.existsSync()) {
       try {
-        if (!isUpdate) {
-          _updateCurStatus(DownloadStatus.getDanmaku);
-        }
         final seg = (entry.totalTimeMilli / DmUtils.segLength).ceil();
         if (seg <= 0) {
           throw StateError('Invalid danmaku segment count: $seg');
@@ -353,6 +433,7 @@ class DownloadService extends GetxService {
           segmentIndex: 1,
         )).data;
         for (var start = 2; start <= seg; start += _maxDanmakuConcurrency) {
+          if (token?.isCancelled == true) return false;
           final end = start + _maxDanmakuConcurrency - 1;
           final responses = await Future.wait([
             for (var index = start; index <= seg && index <= end; index++)
@@ -363,14 +444,12 @@ class DownloadService extends GetxService {
           }
           responses.clear();
         }
+        if (token?.isCancelled == true) return false;
         await danmakuFile.writeAsBytes(danmaku.writeToBuffer());
 
         return true;
-      } catch (e) {
-        if (!isUpdate) {
-          _updateCurStatus(DownloadStatus.failDanmaku);
-        }
-        if (kDebugMode) SmartDialog.showToast(e.toString());
+      } catch (error, stack) {
+        if (token?.isCancelled != true) Utils.reportError(error, stack);
         return false;
       }
     }
@@ -495,7 +574,9 @@ class DownloadService extends GetxService {
               .map((e) => e.toLocal(entry.entryDirPath))
               .toList();
           needsUpdate = true;
-          Future.wait(subtitles.map((sub) => _downloadSubtitle(entry, sub)));
+          await Future.wait(
+            subtitles.map((sub) => _downloadSubtitle(entry, sub)),
+          );
         }
 
         if (needsUpdate) {
@@ -520,7 +601,7 @@ class DownloadService extends GetxService {
       if (bytes == null) return;
       final file = File(sub.toPath(entry.entryDirPath));
       if (!file.existsSync()) await file.create(recursive: true);
-      file.writeAsBytes(bytes);
+      await file.writeAsBytes(bytes);
     } catch (e, s) {
       if (kDebugMode) debugPrint('$e\n\n$s');
     }
@@ -602,247 +683,205 @@ class DownloadService extends GetxService {
     return false;
   }
 
-  Future<void> _startDownload(BiliDownloadEntryInfo entry) async {
+  Future<void> _startDownload(
+    BiliDownloadEntryInfo entry,
+    CancelToken token,
+  ) async {
+    if (entry.isCompleted) return;
+    var failure = DownloadStatus.failDanmaku;
     try {
-      if (!await downloadDanmaku(entry: entry)) {
+      _setStatus(entry, .getDanmaku);
+      if (!await downloadDanmaku(entry: entry, token: token)) {
+        if (!token.isCancelled) _setStatus(entry, .failDanmaku);
         return;
       }
+      if (token.isCancelled) return;
 
-      // ugc segments
-      if (entry.pageData != null && Pref.enableSponsorBlock) {
-        updateUgcSegments(entry);
-      }
-
-      _updateCurStatus(DownloadStatus.getPlayUrl);
-
-      final noSegmentBefore = entry.segments == null;
-      final noVolumeBefore = entry.volume == null;
-
-      final qaBefore = entry.preferedVideoQuality;
-      final mediaFileInfo = await DownloadHttp.getVideoUrl(
+      _setStatus(entry, .getPlayUrl);
+      failure = .failPlayUrl;
+      final media = await DownloadHttp.getVideoUrl(
         entry: entry,
         ep: entry.ep,
         source: entry.source,
         pageData: entry.pageData,
       );
-      if (qaBefore != entry.preferedVideoQuality) waitDownloadQueue.refresh();
-
-      // pgc segments, volume
-      if ((noSegmentBefore && entry.segments != null) ||
-          (noVolumeBefore && entry.volume != null)) {
-        await _updateBiliDownloadEntryJson(entry);
-      }
+      if (token.isCancelled) return;
 
       final videoDir = Directory(path.join(entry.entryDirPath, entry.typeTag));
-      if (!videoDir.existsSync()) {
-        await videoDir.create(recursive: true);
-      }
-
-      final mediaJsonFile = File(path.join(videoDir.path, _indexFile));
+      await videoDir.create(recursive: true);
       await Future.wait([
-        mediaJsonFile.writeAsString(jsonEncode(mediaFileInfo.toJson())),
+        File(path.join(videoDir.path, _indexFile))
+            .writeAsString(jsonEncode(media.toJson())),
         _downloadCover(entry: entry),
         if (cachePlayInfo) updatePlayInfo(entry),
+        if (entry.pageData != null && Pref.enableSponsorBlock)
+          updateUgcSegments(entry),
       ]);
-
-      if (curDownload.value?.cid != entry.cid) {
-        return;
+      if (token.isCancelled) return;
+      final (tracks, width, height) = switch (media) {
+        Type1(:final segmentList) => (
+          [
+            (
+              segmentList.first.url,
+              segmentList.first.backupUrls,
+              PathUtils.videoNameType1,
+            ),
+          ],
+          null,
+          null,
+        ),
+        Type2(:final video, :final audio) => (
+          [
+            (
+              video.first.baseUrl,
+              video.first.backupUrl ?? const <String>[],
+              PathUtils.videoNameType2,
+            ),
+            if (audio != null && audio.isNotEmpty)
+              (
+                audio.first.baseUrl,
+                audio.first.backupUrl ?? const <String>[],
+                PathUtils.audioNameType2,
+              ),
+          ],
+          video.first.width,
+          video.first.height,
+        ),
+        None() => throw const FormatException('缺少可下载媒体'),
+      };
+      if (width != null && height != null) {
+        entry.pageData
+          ?..width = width
+          ..height = height;
+        entry.ep
+          ?..width = width
+          ..height = height;
       }
+      await _updateBiliDownloadEntryJson(entry);
+      if (token.isCancelled) return;
 
-      switch (mediaFileInfo) {
-        case Type1 mediaFileInfo:
-          final first = mediaFileInfo.segmentList.first;
-          _downloadManager = DownloadManager(
-            url: first.url,
-            path: path.join(videoDir.path, PathUtils.videoNameType1),
-            onReceiveProgress: _onReceive,
-            onDone: _onDone,
+      final received = List<int>.filled(tracks.length, 0);
+      final sizes = List<int>.filled(tracks.length, 0);
+      final transferToken = CancelToken();
+      token.whenCancel.then(transferToken.cancel);
+      _setStatus(entry, .downloading);
+      failure = .failDownload;
+      Future<void> transferTrack(int index) async {
+        final (url, backup, name) = tracks[index];
+        try {
+          await DownloadManager.transfer(
+            url: url,
+            backupUrls: backup,
+            path: path.join(videoDir.path, name),
+            token: transferToken,
+            limiter: _rateLimiter,
+            onReceiveProgress: (bytes, total) {
+              if (token.isCancelled || transferToken.isCancelled) return;
+              received[index] = bytes;
+              sizes[index] = total;
+              entry
+                ..downloadedBytes = received.reduce((a, b) => a + b)
+                ..totalBytes = sizes.reduce((a, b) => a + b);
+              waitDownloadQueue.refresh();
+              _updateNotification();
+            },
           );
-          break;
-        case Type2 mediaFileInfo:
-          _downloadManager = DownloadManager(
-            url: mediaFileInfo.video.first.baseUrl,
-            path: path.join(videoDir.path, PathUtils.videoNameType2),
-            onReceiveProgress: _onReceive,
-            onDone: _onDone,
-          );
-          final audio = mediaFileInfo.audio;
-          if (audio != null && audio.isNotEmpty) {
-            _audioDownloadManager = DownloadManager(
-              url: audio.first.baseUrl,
-              path: path.join(videoDir.path, PathUtils.audioNameType2),
-              onReceiveProgress: null,
-              onDone: _onAudioDone,
-            );
+          if (index == 0 &&
+              tracks.length > 1 &&
+              (sizes[1] == 0 || received[1] < sizes[1]) &&
+              !transferToken.isCancelled) {
+            _setStatus(entry, .audioDownloading);
           }
-          late final first = mediaFileInfo.video.first;
-          entry.pageData
-            ?..width = first.width
-            ..height = first.height;
-          entry.ep
-            ?..width = first.width
-            ..height = first.height;
-          _updateBiliDownloadEntryJson(entry);
-          break;
-        default:
-          break;
+        } catch (_) {
+          if (!transferToken.isCancelled) {
+            failure = index == 0 ? .failDownload : .failDownloadAudio;
+            transferToken.cancel('Another track failed');
+          }
+          rethrow;
+        }
       }
-    } catch (e, s) {
-      _updateCurStatus(DownloadStatus.failPlayUrl);
-      if (kDebugMode) {
-        debugPrint('get download url error: $e\n\n$s');
+
+      await Future.wait([
+        transferTrack(0),
+        if (tracks.length > 1) transferTrack(1),
+      ]);
+      if (token.isCancelled) return;
+      entry.isCompleted = true;
+      try {
+        await _updateBiliDownloadEntryJson(entry);
+      } catch (_) {
+        entry.isCompleted = false;
+        rethrow;
       }
-    }
-  }
-
-  Future<void> _updateBiliDownloadEntryJson(BiliDownloadEntryInfo entry) {
-    final entryJsonFile = File(path.join(entry.entryDirPath, _entryFile));
-    return entryJsonFile.writeAsString(jsonEncode(entry.toJson()));
-  }
-
-  void _onReceive(int progress, int total) {
-    if (curDownload.value case final entry?) {
-      if (progress == 0 && total != 0) {
-        _updateBiliDownloadEntryJson(entry..totalBytes = total);
+      entry.status = .completed;
+      waitDownloadQueue.remove(entry);
+      downloadList.insert(0, entry);
+      flagNotifier.refresh();
+    } catch (error, stack) {
+      if (!token.isCancelled) {
+        _setStatus(entry, failure);
+        Utils.reportError(error, stack);
       }
-      entry
-        ..downloadedBytes = progress
-        ..status = DownloadStatus.downloading;
-      curDownload.refresh();
-    }
-  }
-
-  void _onDone([Object? error]) {
-    if (error != null) {
-      _updateCurStatus(_downloadManager?.status ?? DownloadStatus.pause);
-      return;
-    }
-
-    final status = switch (_audioDownloadManager?.status) {
-      DownloadStatus.downloading => DownloadStatus.audioDownloading,
-      DownloadStatus.failDownload => DownloadStatus.failDownloadAudio,
-      _ => _downloadManager?.status ?? DownloadStatus.pause,
-    };
-    _updateCurStatus(status);
-
-    if (curDownload.value case final curEntryInfo?) {
-      curEntryInfo.downloadedBytes = curEntryInfo.totalBytes;
-      if (status == DownloadStatus.completed) {
-        _completeDownload();
-      } else {
-        _updateBiliDownloadEntryJson(curEntryInfo);
-      }
-    }
-  }
-
-  void _onAudioDone([Object? error]) {
-    if (_downloadManager?.status == DownloadStatus.completed) {
-      if (error == null) {
-        _completeDownload();
-      } else {
-        final status = _audioDownloadManager?.status ?? DownloadStatus.pause;
-        _updateCurStatus(
-          status == DownloadStatus.failDownload
-              ? DownloadStatus.failDownloadAudio
-              : status,
+    } finally {
+      if (token.isCancelled && !entry.isCompleted) {
+        _setStatus(
+          entry,
+          _pool.contains(entry.cid)
+              ? (_pool.allowed ? .wait : .waitWifi)
+              : .pause,
         );
+        await _updateBiliDownloadEntryJson(entry);
       }
     }
   }
 
-  Future<void> _completeDownload() async {
-    final entry = curDownload.value;
-    if (entry == null) {
-      return;
-    }
-    entry
-      ..downloadedBytes = entry.totalBytes
-      ..isCompleted = true;
-    await _updateBiliDownloadEntryJson(entry);
-    waitDownloadQueue.remove(entry);
-    downloadList.insert(0, entry);
-    flagNotifier.refresh();
-    _curCid = null;
-    curDownload.value = null;
-    _downloadManager = null;
-    _audioDownloadManager = null;
-    nextDownload();
-  }
+  Future<void> _updateBiliDownloadEntryJson(BiliDownloadEntryInfo entry) =>
+      _metadataWrites.synchronized(() async {
+        final target = path.join(entry.entryDirPath, _entryFile);
+        final staging = File('$target.tmp');
+        try {
+          await staging.writeAsString(jsonEncode(entry.toJson()));
+          await staging.rename(target);
+        } finally {
+          if (staging.existsSync()) await staging.delete();
+        }
+      });
 
-  void nextDownload() {
-    if (waitDownloadQueue.isNotEmpty) {
-      queueDownload(waitDownloadQueue.first);
-    }
+  void _setStatus(BiliDownloadEntryInfo entry, DownloadStatus status) {
+    entry.status = status;
+    waitDownloadQueue.refresh();
   }
 
   Future<void> deleteDownload({
     required BiliDownloadEntryInfo entry,
     bool removeList = false,
-    bool removeQueue = false,
     bool refresh = true,
-    bool downloadNext = true,
-  }) async {
-    if (removeList) {
-      downloadList.remove(entry);
-    }
-    if (removeQueue) {
-      waitDownloadQueue.remove(entry);
-    }
-    if (curDownload.value?.cid == entry.cid) {
-      await cancelDownload(
-        isDelete: true,
-        downloadNext: downloadNext,
-      );
-    }
-    final downloadDir = Directory(entry.pageDirPath);
-    if (downloadDir.existsSync()) {
-      if (!await downloadDir.lengthGte(2)) {
-        await downloadDir.tryDel(recursive: true);
-      } else {
-        final entryDir = Directory(entry.entryDirPath);
-        if (entryDir.existsSync()) {
-          await entryDir.tryDel(recursive: true);
-        }
-      }
-    }
-    if (refresh) {
-      flagNotifier.refresh();
-    }
-  }
+  }) => _entryChanges.synchronized(() async {
+    await _pool.remove(entry.cid);
+    waitDownloadQueue.remove(entry);
+    if (removeList) downloadList.remove(entry);
+    await Directory(entry.entryDirPath).tryDel(recursive: true);
+    if (refresh) flagNotifier.refresh();
+  });
 
   Future<void> deletePage({
     required String pageDirPath,
     bool refresh = true,
-  }) async {
+  }) => _entryChanges.synchronized(() async {
+    final entries = waitDownloadQueue
+        .where((e) => e.pageDirPath == pageDirPath)
+        .toList();
+    await Future.wait(entries.map((entry) => _pool.remove(entry.cid)));
+    waitDownloadQueue.removeWhere(entries.contains);
     await Directory(pageDirPath).tryDel(recursive: true);
     downloadList.removeWhere((e) => e.pageDirPath == pageDirPath);
-    if (refresh) {
-      flagNotifier.refresh();
-    }
-  }
+    if (refresh) flagNotifier.refresh();
+  });
 
-  Future<void> cancelDownload({
-    required bool isDelete,
-    bool downloadNext = true,
-  }) async {
-    await _downloadManager?.cancel(isDelete: isDelete);
-    await _audioDownloadManager?.cancel(isDelete: isDelete);
-    _downloadManager = null;
-    _audioDownloadManager = null;
-    if (!isDelete) {
-      final entry = curDownload.value;
-      if (entry != null) {
-        await _updateBiliDownloadEntryJson(entry);
-      }
-    }
-    if (isDelete) {
-      _curCid = null;
-      curDownload.value = null;
-    } else {
-      _updateCurStatus(DownloadStatus.pause);
-    }
-    if (downloadNext) {
-      nextDownload();
+  Future<void> pauseDownload(BiliDownloadEntryInfo entry) async {
+    await _pool.remove(entry.cid);
+    if (!entry.isCompleted && !_pool.contains(entry.cid)) {
+      _setStatus(entry, .pause);
     }
   }
 }

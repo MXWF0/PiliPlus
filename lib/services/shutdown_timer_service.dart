@@ -3,6 +3,7 @@
 import 'dart:async' show Timer;
 
 import 'package:PiliPlus/models/common/enum_with_label.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/menu_row.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
@@ -184,49 +185,44 @@ class ShutdownTimerService {
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        contentPadding: const .fromLTRB(20, 6, 20, 0),
-        actionsPadding: const .fromLTRB(20, 0, 20, 16),
-        constraints: const .tightFor(width: 320, height: 320),
-        content: Row(
-          children: [
-            Expanded(
-              child: _pickerBuider(
-                25,
-                scrollController: hourController,
-                onSelectedItemChanged: (value) => hour = value,
+      builder: (dialogContext) => WeekoDialog(
+        title: const Text('自定义定时'),
+        contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+        constraints: const BoxConstraints.tightFor(width: 300),
+        content: SizedBox(
+          height: 180,
+          child: Row(
+            children: [
+              Expanded(
+                child: _pickerBuider(
+                  25,
+                  scrollController: hourController,
+                  onSelectedItemChanged: (value) => hour = value,
+                ),
               ),
-            ),
-            const Text('时'),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _pickerBuider(
-                60,
-                scrollController: minuteController,
-                onSelectedItemChanged: (value) => minute = value,
+              const Text('时'),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _pickerBuider(
+                  60,
+                  scrollController: minuteController,
+                  onSelectedItemChanged: (value) => minute = value,
+                ),
               ),
-            ),
-            const Text('分'),
-          ],
+              const Text('分'),
+            ],
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(
-              '取消',
-              style: TextStyle(color: ColorScheme.of(context).outline),
-            ),
-          ),
-          TextButton(
-            onPressed: () {
-              Navigator.pop(context);
-              _startShutdownTimer(hour * 60 + minute);
-              onCountdown();
-              setState(() {});
-            },
-            child: const Text('确认'),
-          ),
-        ],
+        actions: WeekoActionRow(
+          onCancel: () => Navigator.pop(dialogContext),
+          onConfirm: () {
+            Navigator.pop(dialogContext);
+            _startShutdownTimer(hour * 60 + minute);
+            onCountdown();
+            setState(() {});
+          },
+          confirmLabel: '确认',
+        ),
       ),
     ).whenComplete(() {
       hourController.dispose();
@@ -240,113 +236,147 @@ class ShutdownTimerService {
     bool isLive = false,
   }) {
     const Set<int> scheduleTimeMinutes = {0, 15, 30, 45, 60};
-    const TextStyle titleStyle = TextStyle(fontSize: 14);
     if (isLive) {
       _waitUntilCompleted = false;
     }
 
     final child = ShutdownPanel(
+      buildCountdownText: (text) => text == null
+          ? const SizedBox.shrink()
+          : WeekoInlineBadge(text),
       builder: (context, countdown, onCountdown, setState) {
         final theme = Theme.of(context);
-        return Padding(
-          padding: const .all(12),
-          child: Material(
-            clipBehavior: .hardEdge,
-            color: theme.colorScheme.surface,
-            borderRadius: const .all(.circular(12)),
-            child: ListView(
-              padding: const .symmetric(vertical: 14),
-              children: [
-                Stack(
-                  alignment: .center,
-                  clipBehavior: .none,
-                  children: [
-                    const Text('定时关闭', style: titleStyle),
-                    Positioned(top: 0, bottom: 0, right: 16, child: countdown),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                ...{...scheduleTimeMinutes, _durationInMinutes}
-                    .sorted(Comparable.compare)
-                    .map(
-                      (minutes) => ListTile(
-                        dense: true,
-                        onTap: () {
-                          Navigator.pop(context);
-                          _startShutdownTimer(minutes);
-                        },
-                        title: Text(
-                          switch (minutes) {
-                            0 => '禁用',
-                            _ => _format(minutes),
-                          },
-                          style: titleStyle,
-                        ),
-                        trailing: _durationInMinutes == minutes
-                            ? Icon(
-                                size: 20,
-                                Icons.done,
-                                color: theme.colorScheme.primary,
-                              )
-                            : null,
-                      ),
-                    ),
-                ListTile(
-                  dense: true,
-                  onTap: () =>
-                      _showTimePickerDialog(context, onCountdown, setState),
-                  title: const Text('自定义', style: titleStyle),
-                ),
-                if (!isLive) ...[
-                  Builder(
-                    builder: (context) {
-                      void onChanged([_]) {
-                        _waitUntilCompleted = !_waitUntilCompleted;
-                        (context as Element).markNeedsBuild();
-                      }
-
-                      return ListTile(
-                        dense: true,
-                        onTap: onChanged,
-                        title: const Text('额外等待视频播放完毕', style: titleStyle),
-                        trailing: Transform.scale(
-                          alignment: .centerRight,
-                          scale: 0.8,
-                          child: Switch(
-                            value: _waitUntilCompleted,
-                            onChanged: onChanged,
-                          ),
-                        ),
-                      );
-                    },
+        final colors = theme.colorScheme;
+        final labelStyle = theme.textTheme.bodyMedium!;
+        return WeekoSheetSurface(
+          child: Column(
+            children: [
+              WeekoSheetHeader(title: '定时关闭', trailing: countdown),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(
+                    WeekoStyle.pageInset,
+                    4,
+                    WeekoStyle.pageInset,
+                    20,
                   ),
-                ],
-                const SizedBox(height: 5),
-                Padding(
-                  padding: const .only(left: 18),
-                  child: Builder(
-                    builder: (context) {
-                      return Row(
-                        spacing: 12,
+                  children: [
+                    WeekoSection(
+                      title: '定时时长',
+                      child: Column(
+                        crossAxisAlignment: .stretch,
                         children: [
-                          const Text('倒计时结束:', style: titleStyle),
-                          ..._ShutdownType.values.map(
-                            (e) => ActionRowLineItem(
-                              onTap: () {
-                                _shutdownType = e;
-                                (context as Element).markNeedsBuild();
-                              },
-                              text: ' ${e.label} ',
-                              selectStatus: _shutdownType == e,
+                          ...{...scheduleTimeMinutes, _durationInMinutes}
+                              .sorted(Comparable.compare)
+                              .map((minutes) {
+                                final isCurr = _durationInMinutes == minutes;
+                                return ListTile(
+                                  minTileHeight: WeekoStyle.minActionHeight,
+                                  selected: isCurr,
+                                  selectedTileColor: WeekoStyle.accentFill(
+                                    colors,
+                                  ),
+                                  onTap: () {
+                                    Navigator.pop(context);
+                                    _startShutdownTimer(minutes);
+                                  },
+                                  title: Text(
+                                    switch (minutes) {
+                                      0 => '禁用',
+                                      _ => _format(minutes),
+                                    },
+                                    style: labelStyle,
+                                  ),
+                                  trailing: isCurr
+                                      ? Icon(
+                                          size: 20,
+                                          Icons.done,
+                                          color: colors.primary,
+                                        )
+                                      : null,
+                                );
+                              }),
+                          ListTile(
+                            minTileHeight: WeekoStyle.minActionHeight,
+                            onTap: () => _showTimePickerDialog(
+                              context,
+                              onCountdown,
+                              setState,
+                            ),
+                            title: Text('自定义', style: labelStyle),
+                            trailing: Icon(
+                              Icons.chevron_right,
+                              size: 20,
+                              color: colors.onSurfaceVariant,
                             ),
                           ),
                         ],
-                      );
-                    },
-                  ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    WeekoSection(
+                      title: '到期动作',
+                      child: Column(
+                        crossAxisAlignment: .stretch,
+                        children: [
+                          if (!isLive)
+                            Builder(
+                              builder: (context) {
+                                void onChanged([_]) {
+                                  _waitUntilCompleted = !_waitUntilCompleted;
+                                  (context as Element).markNeedsBuild();
+                                }
+
+                                return ListTile(
+                                  minTileHeight: WeekoStyle.minActionHeight,
+                                  onTap: onChanged,
+                                  title: Text(
+                                    '额外等待视频播放完毕',
+                                    style: labelStyle,
+                                  ),
+                                  trailing: Transform.scale(
+                                    alignment: .centerRight,
+                                    scale: 0.8,
+                                    child: Switch(
+                                      value: _waitUntilCompleted,
+                                      onChanged: onChanged,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: WeekoStyle.rowInset,
+                              vertical: 12,
+                            ),
+                            child: Builder(
+                              builder: (context) => Row(
+                                spacing: 10,
+                                children: [
+                                  Text('倒计时结束', style: labelStyle),
+                                  const Spacer(),
+                                  ..._ShutdownType.values.map(
+                                    (e) => ActionRowLineItem(
+                                      onTap: () {
+                                        _shutdownType = e;
+                                        (context as Element).markNeedsBuild();
+                                      },
+                                      text: ' ${e.label} ',
+                                      selectStatus: _shutdownType == e,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         );
       },

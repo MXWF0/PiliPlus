@@ -51,6 +51,7 @@ class MiniScaffoldState extends State<MiniScaffold>
     bool? enableDrag,
     bool shouldDisposeAnimationController = true,
     double dragHeight = kBottomSheetDragHeight,
+    required bool opaqueContent,
   }) {
     final completer = Completer<void>();
     final bottomSheetKey = GlobalKey<StandardBottomSheetState>();
@@ -94,6 +95,7 @@ class MiniScaffoldState extends State<MiniScaffold>
       animationController: animationController,
       enableDrag: enableDrag ?? true,
       dragHeight: dragHeight,
+      opaqueContent: opaqueContent,
       onClosing: () {
         if (_currentBottomSheet == null) {
           return;
@@ -134,6 +136,7 @@ class MiniScaffoldState extends State<MiniScaffold>
     );
   }
 
+  /// Use [opaqueContent] when the builder already paints a solid panel.
   PersistentBottomSheetController showBottomSheet(
     WidgetBuilder builder, {
     BoxConstraints? constraints,
@@ -141,6 +144,7 @@ class MiniScaffoldState extends State<MiniScaffold>
     AnimationController? transitionAnimationController,
     AnimationStyle? sheetAnimationStyle,
     double dragHeight = kBottomSheetDragHeight,
+    bool opaqueContent = false,
   }) {
     _closeCurrentBottomSheet();
     final AnimationController controller =
@@ -157,6 +161,7 @@ class MiniScaffoldState extends State<MiniScaffold>
         constraints: constraints,
         enableDrag: enableDrag,
         dragHeight: dragHeight,
+        opaqueContent: opaqueContent,
         shouldDisposeAnimationController: transitionAnimationController == null,
       );
     });
@@ -184,9 +189,11 @@ class _StandardBottomSheet extends StandardBottomSheet {
     super.constraints,
     super.onDispose,
     this.dragHeight = kBottomSheetDragHeight,
+    required this.opaqueContent,
   });
 
   final double dragHeight;
+  final bool opaqueContent;
 
   @override
   StandardBottomSheetState<_StandardBottomSheet> createState() =>
@@ -206,6 +213,7 @@ class _StandardBottomSheetState
       builder: widget.builder,
       constraints: widget.constraints,
       dragHeight: widget.dragHeight,
+      opaqueContent: widget.opaqueContent,
     );
     if (widget.enableDrag) {
       return AnimatedBuilder(

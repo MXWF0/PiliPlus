@@ -1,6 +1,10 @@
 // ignore_for_file: constant_identifier_names
 
 abstract final class SettingBoxKey {
+  static const watchStatsEnabled = 'watchStatsEnabled',
+      showWatchStats = 'showWatchStats';
+  static const autoSoftwareDecode = 'autoSoftwareDecode',
+      autoPlaybackLine = 'autoPlaybackLine';
   static const String btmProgressBehavior = 'btmProgressBehavior',
       defaultVideoQa = 'defaultVideoQa',
       defaultVideoQaCellular = 'defaultVideoQaCellular',
@@ -194,7 +198,16 @@ abstract final class SettingBoxKey {
       subtitleStrokeWidth = 'subtitleStrokeWidth',
       subtitleFontScale = 'subtitleFontScale',
       subtitleFontScaleFS = 'subtitleFontScaleFS',
-      subtitleFontWeight = 'subtitleFontWeight';
+      subtitleFontWeight = 'subtitleFontWeight',
+      subtitleDelay = 'subtitleDelay',
+      subtitleSecondaryAbove = 'subtitleSecondaryAbove';
+
+  static const fullscreenBottomControls = 'fullscreenBottomControls',
+      fullscreenQuickActions = 'fullscreenQuickActions';
+
+  static const downloadConcurrency = 'downloadConcurrency',
+      downloadWifiOnly = 'downloadWifiOnly',
+      downloadRateLimit = 'downloadRateLimit';
 
   static const String webdavUri = 'webdavUri',
       webdavUsername = 'webdavUsername',
@@ -215,6 +228,8 @@ abstract final class SettingBoxKey {
       pipNoDanmaku = 'pipNoDanmaku',
       showVipDanmaku = 'showVipDanmaku',
       mergeDanmaku = 'mergeDanmaku',
+      danmakuSmartFold = 'danmakuSmartFold',
+      danmakuFeaturedOnly = 'danmakuFeaturedOnly',
       danmakuWeight = 'danmakuWeight',
       danmakuBlockType = 'danmakuBlockType',
       danmakuShowArea = 'danmakuShowArea',
@@ -239,6 +254,10 @@ abstract final class SettingBoxKey {
       dynamicColor = 'dynamicColor',
       softDynamicColors = 'softDynamicColors',
       advancedMaterials = 'advancedMaterials',
+      advancedMaterialOpacity = 'advancedMaterialOpacity',
+      advancedMaterialLightOpacity = 'advancedMaterialLightOpacity',
+      advancedMaterialDarkOpacity = 'advancedMaterialDarkOpacity',
+      advancedMaterialBlur = 'advancedMaterialBlur',
       customColor = 'customColor',
       displayMode = 'displayMode',
       smallCardWidth = 'smallCardWidth',

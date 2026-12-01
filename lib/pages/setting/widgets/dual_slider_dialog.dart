@@ -1,3 +1,4 @@
+import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -44,7 +45,7 @@ class _DualSliderDialogState extends State<DualSliderDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return WeekoDialog(
       title: widget.title,
       contentPadding: const EdgeInsets.only(
         top: 20,
@@ -91,19 +92,10 @@ class _DualSliderDialogState extends State<DualSliderDialog> {
           ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: Navigator.of(context).pop,
-          child: Text(
-            '取消',
-            style: TextStyle(color: Theme.of(context).colorScheme.outline),
-          ),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(context, (_tempValue1, _tempValue2)),
-          child: const Text('确定'),
-        ),
-      ],
+      actions: WeekoActionRow(
+        onCancel: Navigator.of(context).pop,
+        onConfirm: () => Navigator.pop(context, (_tempValue1, _tempValue2)),
+      ),
     );
   }
 }

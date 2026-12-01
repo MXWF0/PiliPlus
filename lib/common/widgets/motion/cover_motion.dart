@@ -248,8 +248,27 @@ class _CoverHandoffState extends State<CoverHandoff> {
   }
 }
 
+class CoverUnderlayProgress extends InheritedWidget {
+  const CoverUnderlayProgress({
+    super.key,
+    required this.opacity,
+    required super.child,
+  });
+
+  final Animation<double> opacity;
+
+  static Animation<double>? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<CoverUnderlayProgress>()
+      ?.opacity;
+
+  @override
+  bool updateShouldNotify(CoverUnderlayProgress oldWidget) =>
+      opacity != oldWidget.opacity;
+}
+
 class CoverPageTransitionsBuilder extends PageTransitionsBuilder {
-  const CoverPageTransitionsBuilder();
+  const CoverPageTransitionsBuilder({this.fadeContent = false});
+  final bool fadeContent;
   @override
   Duration get transitionDuration => const Duration(milliseconds: 320);
   @override
@@ -261,58 +280,118 @@ class CoverPageTransitionsBuilder extends PageTransitionsBuilder {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
     Widget child,
-  ) {
-    if (MediaQuery.disableAnimationsOf(context)) return child;
-    final hasCoverTransition =
+  ) => _CoverPageTransition(
+    animation: animation,
+    secondaryAnimation: secondaryAnimation,
+    hasCoverTransition:
         route.settings.arguments is Map &&
         (route.settings.arguments as Map)['coverTransition']
-            is CoverTransitionData;
-    final progress = animation.drive(
+            is CoverTransitionData,
+    fadeContent: fadeContent,
+    child: child,
+  );
+}
+
+class _CoverPageTransition extends StatefulWidget {
+  const _CoverPageTransition({
+    required this.animation,
+    required this.secondaryAnimation,
+    required this.hasCoverTransition,
+    required this.fadeContent,
+    required this.child,
+  });
+
+  final Animation<double> animation;
+  final Animation<double> secondaryAnimation;
+  final bool hasCoverTransition;
+  final bool fadeContent;
+  final Widget child;
+
+  @override
+  State<_CoverPageTransition> createState() => _CoverPageTransitionState();
+}
+
+class _CoverPageTransitionState extends State<_CoverPageTransition> {
+  late Animation<double> _progress;
+  late Animation<double> _exposedUnderlay;
+  late Listenable _animations;
+
+  @override
+  void initState() {
+    super.initState();
+    _updateAnimations();
+  }
+
+  @override
+  void didUpdateWidget(_CoverPageTransition oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.animation != oldWidget.animation ||
+        widget.secondaryAnimation != oldWidget.secondaryAnimation) {
+      _updateAnimations();
+    }
+  }
+
+  void _updateAnimations() {
+    _progress = widget.animation.drive(
       CurveTween(curve: CoverTransitionData.motionCurve),
     );
+    _exposedUnderlay = ReverseAnimation(
+      widget.secondaryAnimation.drive(
+        CurveTween(curve: CoverTransitionData.motionCurve),
+      ),
+    );
+    _animations = Listenable.merge([_progress, widget.secondaryAnimation]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return AnimatedBuilder(
-      animation: Listenable.merge([progress, secondaryAnimation]),
-      child: child,
+      animation: _animations,
+      child: CoverUnderlayProgress(
+        opacity: reduceMotion ? kAlwaysCompleteAnimation : _exposedUnderlay,
+        child: FadeTransition(
+          opacity:
+              !reduceMotion && widget.hasCoverTransition && widget.fadeContent
+              ? _progress
+              : kAlwaysCompleteAnimation,
+          child: widget.child,
+        ),
+      ),
       builder: (context, page) {
-        Widget result = page!;
-        if (hasCoverTransition) {
-          result = Stack(
-            fit: StackFit.expand,
-            children: [
-              ColoredBox(
-                color: Theme.of(context).scaffoldBackgroundColor.withValues(
-                  alpha: progress.value,
-                ),
+        final t = reduceMotion ? 0.0 : widget.secondaryAnimation.value;
+        final blurProgress = t * t * (3 - 2 * t);
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            ImageFiltered(
+              enabled: blurProgress > 0 && Pref.advancedMaterials,
+              imageFilter: ui.ImageFilter.blur(
+                sigmaX: 6 * blurProgress,
+                sigmaY: 6 * blurProgress,
+                tileMode: ui.TileMode.clamp,
               ),
-              result,
-            ],
-          );
-        }
-        final t = secondaryAnimation.value;
-        if (!hasCoverTransition || t > 0) {
-          if (hasCoverTransition && t == 0) return result;
-          final blurProgress = t * t * (3 - 2 * t);
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              ImageFiltered(
-                enabled: Pref.advancedMaterials && blurProgress > 0,
-                imageFilter: ui.ImageFilter.blur(
-                  sigmaX: 6 * blurProgress,
-                  sigmaY: 6 * blurProgress,
-                  tileMode: ui.TileMode.clamp,
-                ),
-                child: result,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (!reduceMotion && widget.hasCoverTransition)
+                    ColoredBox(
+                      color: Theme.of(context).scaffoldBackgroundColor
+                          .withValues(
+                            alpha: _progress.value,
+                          ),
+                    ),
+                  page!,
+                ],
               ),
-              IgnorePointer(
-                child: ColoredBox(
-                  color: Colors.black.withValues(alpha: .12 * blurProgress),
-                ),
+            ),
+            IgnorePointer(
+              child: ColoredBox(
+                color: Colors.black.withValues(alpha: .12 * blurProgress),
               ),
-            ],
-          );
-        }
-        return result;
+            ),
+          ],
+        );
       },
     );
   }

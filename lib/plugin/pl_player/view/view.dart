@@ -6,7 +6,6 @@ import 'dart:ui' as ui;
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/common/style.dart';
-import 'package:PiliPlus/common/widgets/advanced_materials.dart';
 import 'package:PiliPlus/common/widgets/cropped_image.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/disabled_icon.dart';
@@ -26,11 +25,19 @@ import 'package:PiliPlus/models/common/super_resolution_type.dart';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
 import 'package:PiliPlus/models_new/video/video_detail/episode.dart' as ugc;
+import 'package:PiliPlus/mx/config/config_bus.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
+import 'package:PiliPlus/mx/download/offline_episode_panel.dart';
+import 'package:PiliPlus/mx/player/dual_subtitle.dart';
+import 'package:PiliPlus/mx/player/fullscreen_panel.dart';
+import 'package:PiliPlus/mx/player/fullscreen_panel_config.dart';
+import 'package:PiliPlus/mx/player/subtitle_panel.dart';
 import 'package:PiliPlus/pages/common/common_intro_controller.dart';
 import 'package:PiliPlus/pages/danmaku/danmaku_model.dart';
 import 'package:PiliPlus/pages/live_room/widgets/bottom_control.dart'
     as live_bottom;
 import 'package:PiliPlus/pages/video/controller.dart';
+import 'package:PiliPlus/pages/video/introduction/local/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/pgc/controller.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/controller.dart';
 import 'package:PiliPlus/pages/video/post_panel/popup_menu_text.dart';
@@ -50,6 +57,7 @@ import 'package:PiliPlus/plugin/pl_player/widgets/common_btn.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/forward_seek.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/mpv_convert_webp.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/play_pause_btn.dart';
+import 'package:PiliPlus/plugin/pl_player/widgets/player_hint_surface.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
@@ -65,7 +73,7 @@ import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
-import 'package:PiliPlus/utils/theme_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:canvas_danmaku/canvas_danmaku.dart';
 import 'package:collection/collection.dart';
@@ -87,48 +95,6 @@ import 'package:screen_brightness_platform_interface/screen_brightness_platform_
 
 part 'widgets.dart';
 
-class _PlayerHintSurface extends StatelessWidget {
-  const _PlayerHintSurface({
-    required this.padding,
-    required this.child,
-    this.radius = 64,
-  });
-
-  final EdgeInsetsGeometry padding;
-  final Widget child;
-  final double radius;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final glass = theme.extension<SurfaceMaterialTheme>()?.enabled == true;
-    final borderRadius = BorderRadius.circular(radius);
-    final surface = Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: glass
-            ? AdvancedMaterials.tint(
-                theme.brightness == Brightness.dark
-                    ? theme.colorScheme
-                    : ThemeUtils.darkTheme.colorScheme,
-              ).withValues(alpha: .75)
-            : const Color(0x88000000),
-        borderRadius: borderRadius,
-      ),
-      child: child,
-    );
-    if (!glass) return surface;
-    return ClipRRect(
-      borderRadius: borderRadius,
-      child: BackdropFilter(
-        filter: AdvancedMaterials.blurAt(.5),
-        blendMode: BlendMode.src,
-        child: surface,
-      ),
-    );
-  }
-}
-
 class PLVideoPlayer extends StatefulWidget {
   const PLVideoPlayer({
     required this.maxWidth,
@@ -140,6 +106,7 @@ class PLVideoPlayer extends StatefulWidget {
     required this.headerControl,
     this.bottomControl,
     this.danmuWidget,
+    this.listeningArtwork,
     this.showEpisodes,
     this.showViewPoints,
     this.fill = Colors.black,
@@ -156,6 +123,7 @@ class PLVideoPlayer extends StatefulWidget {
   final Widget headerControl;
   final Widget? bottomControl;
   final Widget? danmuWidget;
+  final Widget? listeningArtwork;
   final ugc.ShowEpisodes? showEpisodes;
   final VoidCallback? showViewPoints;
   final Color fill;
@@ -521,26 +489,21 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             tooltip: '超分辨率',
             requestFocus: false,
             initialValue: type,
-            color: Colors.black.withValues(alpha: 0.8),
-            itemBuilder: (context) {
-              return SuperResolutionType.values
-                  .map(
-                    (type) => PopupMenuItem<SuperResolutionType>(
-                      height: 35,
-                      padding: const EdgeInsets.only(left: 30),
-                      value: type,
-                      onTap: () => plPlayerController.setShader(type),
-                      child: Text(
-                        type.label,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                  )
-                  .toList();
-            },
+            color: WeekoStyle.darkOverlayColor,
+            shape: WeekoStyle.darkOverlayShape,
+            elevation: 0,
+            surfaceTintColor: Colors.transparent,
+            itemBuilder: (context) => SuperResolutionType.values
+                .map(
+                  (item) => weekoDarkPopupItem<SuperResolutionType>(
+                    context,
+                    value: item,
+                    label: item.label,
+                    selected: item == type,
+                    onTap: () => plPlayerController.setShader(item),
+                  ),
+                )
+                .toList(),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Text(
@@ -593,8 +556,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           color: Colors.white,
         ),
         onTap: () {
-          if (videoDetailController.isFileSource) {
-            // TODO
+          if (introController case final LocalIntroController local) {
+            showOfflineEpisodes(context, local);
             return;
           }
           // part -> playAll -> season(pgc)
@@ -620,26 +583,21 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             tooltip: '画面比例',
             requestFocus: false,
             initialValue: fit,
-            color: Colors.black.withValues(alpha: 0.8),
-            itemBuilder: (context) {
-              return VideoFitType.values
-                  .map(
-                    (boxFit) => PopupMenuItem<VideoFitType>(
-                      height: 35,
-                      padding: const EdgeInsets.only(left: 30),
-                      value: boxFit,
-                      onTap: () => plPlayerController.toggleVideoFit(boxFit),
-                      child: Text(
-                        boxFit.desc,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                  )
-                  .toList();
-            },
+            color: WeekoStyle.darkOverlayColor,
+            shape: WeekoStyle.darkOverlayShape,
+            elevation: 0,
+            surfaceTintColor: Colors.transparent,
+            itemBuilder: (context) => VideoFitType.values
+                .map(
+                  (boxFit) => weekoDarkPopupItem<VideoFitType>(
+                    context,
+                    value: boxFit,
+                    label: boxFit.desc,
+                    selected: boxFit == fit,
+                    onTap: () => plPlayerController.toggleVideoFit(boxFit),
+                  ),
+                )
+                .toList(),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Text(
@@ -655,29 +613,29 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         () {
           final list = videoDetailController.languages.value;
           if (list != null && list.isNotEmpty) {
+            final currLang = videoDetailController.currLang.value;
             return PopupMenuButton<String>(
               tooltip: '翻译',
               requestFocus: false,
-              initialValue: videoDetailController.currLang.value,
+              initialValue: currLang,
               onSelected: videoDetailController.setLanguage,
-              color: Colors.black.withValues(alpha: 0.8),
+              color: WeekoStyle.darkOverlayColor,
+              shape: WeekoStyle.darkOverlayShape,
+              elevation: 0,
+              surfaceTintColor: Colors.transparent,
               itemBuilder: (context) => [
-                const PopupMenuItem<String>(
-                  height: 35,
+                weekoDarkPopupItem<String>(
+                  context,
                   value: '',
-                  child: Text(
-                    "关闭翻译",
-                    style: TextStyle(color: Colors.white, fontSize: 13),
-                  ),
+                  label: '关闭翻译',
+                  selected: currLang == null || currLang.isEmpty,
                 ),
                 ...list.map(
-                  (e) => PopupMenuItem<String>(
-                    height: 35,
+                  (e) => weekoDarkPopupItem<String>(
+                    context,
                     value: e.lang,
-                    child: Text(
-                      e.title!,
-                      style: const TextStyle(color: Colors.white, fontSize: 13),
-                    ),
+                    label: e.title!,
+                    selected: e.lang != null && e.lang == currLang,
                   ),
                 ),
               ],
@@ -701,54 +659,21 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         () {
           if (videoDetailController.subtitles.isNotEmpty) {
             final val = videoDetailController.vttSubtitlesIndex.value;
-            return PopupMenuButton<int>(
+            return IconButton(
               tooltip: '字幕',
-              requestFocus: false,
-              initialValue: val,
-              color: Colors.black.withValues(alpha: 0.8),
-              itemBuilder: (context) {
-                return [
-                  PopupMenuItem<int>(
-                    value: 0,
-                    height: 35,
-                    onTap: () => videoDetailController.setSubtitle(0),
-                    child: const Text(
-                      "关闭字幕",
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ),
-                  ...videoDetailController.subtitles.mapIndexed((i, e) {
-                    return PopupMenuItem<int>(
-                      value: i + 1,
-                      height: 35,
-                      onTap: () => videoDetailController.setSubtitle(i + 1),
-                      child: Text(
-                        e.lanDoc ?? e.lan,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const .new(color: Colors.white, fontSize: 13),
-                      ),
-                    );
-                  }),
-                ];
-              },
-              child: SizedBox(
+              constraints: BoxConstraints.tightFor(
                 width: widgetWidth,
                 height: 30,
-                child: val == 0
-                    ? const Icon(
-                        Icons.closed_caption_off_outlined,
-                        size: 22,
-                        color: Colors.white,
-                      )
-                    : const Icon(
-                        Icons.closed_caption_off_rounded,
-                        size: 22,
-                        color: Colors.white,
-                      ),
+              ),
+              padding: EdgeInsets.zero,
+              onPressed: () =>
+                  showSubtitlePanel(context, videoDetailController),
+              icon: Icon(
+                val <= 0
+                    ? Icons.closed_caption_off_outlined
+                    : Icons.closed_caption,
+                color: Colors.white,
+                size: 22,
               ),
             );
           }
@@ -758,37 +683,38 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
       /// 播放速度
       BottomControlType.speed => Obx(
-        () => PopupMenuButton<double>(
-          tooltip: '倍速',
-          requestFocus: false,
-          initialValue: plPlayerController.playbackSpeed,
-          color: Colors.black.withValues(alpha: 0.8),
-          itemBuilder: (context) {
-            return plPlayerController.speedList
+        () {
+          final currSpeed = plPlayerController.playbackSpeed;
+          return PopupMenuButton<double>(
+            tooltip: '倍速',
+            requestFocus: false,
+            initialValue: currSpeed,
+            color: WeekoStyle.darkOverlayColor,
+            shape: WeekoStyle.darkOverlayShape,
+            elevation: 0,
+            surfaceTintColor: Colors.transparent,
+            itemBuilder: (context) => plPlayerController.speedList
                 .map(
-                  (double speed) => PopupMenuItem<double>(
-                    height: 35,
-                    padding: const EdgeInsets.only(left: 30),
+                  (double speed) => weekoDarkPopupItem<double>(
+                    context,
                     value: speed,
+                    label: '${speed}X',
+                    semanticsLabel: '$speed倍速',
+                    selected: speed == currSpeed,
                     onTap: () => plPlayerController.setPlaybackSpeed(speed),
-                    child: Text(
-                      "${speed}X",
-                      style: const TextStyle(color: Colors.white, fontSize: 13),
-                      semanticsLabel: "$speed倍速",
-                    ),
                   ),
                 )
-                .toList();
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-            child: Text(
-              "${plPlayerController.playbackSpeed}X",
-              style: const TextStyle(color: Colors.white, fontSize: 13),
-              semanticsLabel: "${plPlayerController.playbackSpeed}倍速",
+                .toList(),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text(
+                '${currSpeed}X',
+                style: const TextStyle(color: Colors.white, fontSize: 13),
+                semanticsLabel: '$currSpeed倍速',
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
 
       BottomControlType.qa => Obx(
@@ -808,54 +734,47 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             tooltip: '画质',
             requestFocus: false,
             initialValue: currentVideoQa.code,
-            color: Colors.black.withValues(alpha: 0.8),
-            itemBuilder: (context) {
-              return List.generate(
-                videoFormat.length,
-                (index) {
-                  final item = videoFormat[index];
-                  final enabled = availableQa.contains(item.quality);
-                  return PopupMenuItem<int>(
-                    enabled: enabled,
-                    height: 35,
-                    padding: const EdgeInsets.only(left: 15, right: 10),
-                    value: item.quality,
-                    onTap: () async {
-                      if (currentVideoQa.code == item.quality) {
-                        return;
-                      }
-                      final int quality = item.quality!;
-                      final newQa = VideoQuality.fromCode(quality);
-                      videoDetailController
-                        ..plPlayerController.cacheVideoQa = newQa.code
-                        ..currentVideoQa.value = newQa
-                        ..updatePlayer();
+            color: WeekoStyle.darkOverlayColor,
+            shape: WeekoStyle.darkOverlayShape,
+            elevation: 0,
+            surfaceTintColor: Colors.transparent,
+            itemBuilder: (context) => List.generate(
+              videoFormat.length,
+              (index) {
+                final item = videoFormat[index];
+                final enabled = availableQa.contains(item.quality);
+                return weekoDarkPopupItem<int>(
+                  context,
+                  value: item.quality!,
+                  label: item.newDesc ?? item.quality.toString(),
+                  enabled: enabled,
+                  selected: item.quality == currentVideoQa.code,
+                  onTap: () async {
+                    if (currentVideoQa.code == item.quality) {
+                      return;
+                    }
+                    final int quality = item.quality!;
+                    final newQa = VideoQuality.fromCode(quality);
+                    videoDetailController
+                      ..plPlayerController.cacheVideoQa = newQa.code
+                      ..currentVideoQa.value = newQa
+                      ..updatePlayer();
 
-                      SmartDialog.showToast("画质已变为：${newQa.desc}");
+                    SmartDialog.showToast("画质已变为：${newQa.desc}");
 
-                      // update
-                      if (!plPlayerController.tempPlayerConf) {
-                        GStorage.setting.put(
-                          await ConnectivityUtils.isWiFi
-                              ? SettingBoxKey.defaultVideoQa
-                              : SettingBoxKey.defaultVideoQaCellular,
-                          quality,
-                        );
-                      }
-                    },
-                    child: Text(
-                      item.newDesc ?? item.quality.toString(),
-                      style: enabled
-                          ? const TextStyle(color: Colors.white, fontSize: 13)
-                          : const TextStyle(
-                              color: Color(0x62FFFFFF),
-                              fontSize: 13,
-                            ),
-                    ),
-                  );
-                },
-              );
-            },
+                    // update
+                    if (!plPlayerController.tempPlayerConf) {
+                      GStorage.setting.put(
+                        await ConnectivityUtils.isWiFi
+                            ? SettingBoxKey.defaultVideoQa
+                            : SettingBoxKey.defaultVideoQaCellular,
+                        quality,
+                      );
+                    }
+                  },
+                );
+              },
+            ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Text(
@@ -882,11 +801,21 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           inAppFullScreen: true,
         ),
       ),
+      BottomControlType.sendDanmaku => Obx(
+        () => FullscreenSendDanmaku(
+          available:
+              plPlayerController.enableShowDanmaku.value &&
+              !plPlayerController.dmState.contains(
+                videoDetailController.cid.value,
+              ),
+          onTap: videoDetailController.showShootDanmakuSheet,
+        ),
+      ),
     };
 
     final isNotFileSource = !plPlayerController.isFileSource;
 
-    List<BottomControlType> userSpecifyItemLeft = [
+    final userSpecifyItemLeft = <BottomControlType>[
       .playOrPause,
       .time,
       if (!isNotFileSource || anySeason) ...[.pre, .next],
@@ -894,11 +823,17 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
     final flag =
         isFullScreen || plPlayerController.isDesktopPip || maxWidth >= 500;
-    final List<BottomControlType> userSpecifyItemRight = [
+    final userSpecifyItemRight = <BottomControlType>[
+      if (isFullScreen && isNotFileSource && !plPlayerController.isDesktopPip)
+        .sendDanmaku,
       if (isNotFileSource && plPlayerController.showDmChart) .dmChart,
       if (plPlayerController.isAnim) .superResolution,
       if (plPlayerController.showViewPoints) .viewPoints,
       if (isNotFileSource && anySeason) .episode,
+      if (introController case final LocalIntroController local
+          when isFullScreen &&
+              offlineEpisodeIndices(local.list, local.index.value).length > 1)
+        .episode,
       if (flag) .fit,
       if (isNotFileSource) .aiTranslate,
       .subtitle,
@@ -906,14 +841,20 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       if (isNotFileSource && flag) .qa,
       if (!plPlayerController.isDesktopPip) .fullscreen,
     ];
+    final config = isFullScreen ? FullscreenPanelConfig.bottom : null;
     return PlayerBar(
       left: Row(
         mainAxisSize: .min,
-        children: userSpecifyItemLeft.map(progressWidget).toList(),
+        children: (config?.visible(userSpecifyItemLeft) ?? userSpecifyItemLeft)
+            .map(progressWidget)
+            .toList(),
       ),
       right: Row(
         mainAxisSize: .min,
-        children: userSpecifyItemRight.map(progressWidget).toList(),
+        children:
+            (config?.visible(userSpecifyItemRight) ?? userSpecifyItemRight)
+                .map(progressWidget)
+                .toList(),
       ),
     );
   }
@@ -1346,6 +1287,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
 
   @override
   Widget build(BuildContext context) {
+    MxConfigScope.watch(context, .player);
     maxWidth = widget.maxWidth;
     maxHeight = widget.videoHeight ?? widget.maxHeight;
     final isFullScreen = this.isFullScreen;
@@ -1369,19 +1311,34 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         if (widget.danmuWidget case final danmaku?)
           Positioned.fill(top: 4, child: danmaku),
 
-        if (!isLive)
+        if (!isLive && widget.listeningArtwork == null)
           Positioned.fill(
             child: IgnorePointer(
               ignoring: !plPlayerController.enableDragSubtitle,
               child: Obx(() {
                 final config = plPlayerController.subtitleConfig.value;
                 final draggable = plPlayerController.enableDragSubtitle;
-                final subtitles = SubtitleView(
-                  controller: videoController,
-                  configuration: config,
-                  enableDragSubtitle: draggable,
-                  onUpdatePadding: plPlayerController.onUpdatePadding,
-                );
+                final secondary =
+                    widget.videoDetailController?.secondarySubtitle.value;
+                final subtitles = secondary == null
+                    ? SubtitleView(
+                        controller: videoController,
+                        key: ObjectKey(videoController.player),
+                        configuration: config,
+                        enableDragSubtitle: draggable,
+                        onUpdatePadding: plPlayerController.onUpdatePadding,
+                      )
+                    : DualSubtitleOverlay(
+                        key: ObjectKey(videoController.player),
+                        player: videoController.player,
+                        timeline: secondary,
+                        configuration: config,
+                        delay: Pref.subtitleDelay,
+                        secondaryAbove: Pref.subtitleSecondaryAbove,
+                        onUpdatePadding: draggable
+                            ? plPlayerController.onUpdatePadding
+                            : null,
+                      );
                 final hasVtt =
                     (widget.videoDetailController?.vttSubtitlesIndex.value ??
                         0) !=
@@ -1405,7 +1362,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             ),
           ),
 
-        if (plPlayerController.enableTapDm)
+        if (plPlayerController.enableTapDm && widget.listeningArtwork == null)
           Obx(
             () {
               if (!plPlayerController.enableShowDanmakuAdaptive.value) {
@@ -1436,7 +1393,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                         ? 1.0
                         : 0.0,
                     duration: const Duration(milliseconds: 150),
-                    child: _PlayerHintSurface(
+                    child: PlayerHintSurface(
                       padding: const EdgeInsets.all(6),
                       radius: 16,
                       child: Obx(
@@ -1474,11 +1431,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                         ? 1.0
                         : 0.0,
                     duration: const Duration(milliseconds: 150),
-                    child: Container(
-                      decoration: const BoxDecoration(
-                        color: Color(0x88000000),
-                        borderRadius: BorderRadius.all(Radius.circular(64)),
-                      ),
+                    child: PlayerHintSurface(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
                         vertical: 8,
@@ -1526,7 +1479,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                   curve: Curves.easeInOut,
                   opacity: plPlayerController.volumeIndicator.value ? 1.0 : 0.0,
                   duration: const Duration(milliseconds: 150),
-                  child: _PlayerHintSurface(
+                  child: PlayerHintSurface(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
                       vertical: 5,
@@ -1571,7 +1524,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                 curve: Curves.easeInOut,
                 opacity: _brightnessIndicator.value ? 1.0 : 0.0,
                 duration: const Duration(milliseconds: 150),
-                child: _PlayerHintSurface(
+                child: PlayerHintSurface(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
                     vertical: 5,
@@ -2064,24 +2017,26 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             child: Center(
               child: SizedBox(
                 height: maxHeight,
-                child: Obx(
-                  () {
-                    final videoFit = plPlayerController.videoFit.value;
-                    return Transform.flip(
-                      flipX: plPlayerController.flipX.value,
-                      flipY: plPlayerController.flipY.value,
-                      child: FittedBox(
-                        fit: videoFit.boxFit,
-                        alignment: widget.alignment,
-                        child: SimpleVideo(
-                          controller: plPlayerController.videoController!,
-                          fill: widget.fill,
-                          aspectRatio: videoFit.aspectRatio,
-                        ),
-                      ),
-                    );
-                  },
-                ),
+                child:
+                    widget.listeningArtwork ??
+                    Obx(
+                      () {
+                        final videoFit = plPlayerController.videoFit.value;
+                        return Transform.flip(
+                          flipX: plPlayerController.flipX.value,
+                          flipY: plPlayerController.flipY.value,
+                          child: FittedBox(
+                            fit: videoFit.boxFit,
+                            alignment: widget.alignment,
+                            child: SimpleVideo(
+                              controller: plPlayerController.videoController!,
+                              fill: widget.fill,
+                              aspectRatio: videoFit.aspectRatio,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
               ),
             ),
           ),

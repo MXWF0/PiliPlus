@@ -52,6 +52,7 @@ abstract final class WbiSign {
   ];
 
   static Future<String>? _future;
+  static DateTime? _requestDate;
 
   // 对 imgKey 和 subKey 进行字符顺序打乱编码
   static String getMixinKey(String orig) {
@@ -74,38 +75,49 @@ abstract final class WbiSign {
         .toString(); // 计算 w_rid
   }
 
-  static Future<String> _getWbiKeys() async {
+  static Future<String> _getWbiKeys(DateTime date) async {
     final resp = await Request().get(Api.userInfo);
-    try {
-      final wbiUrls = resp.data['data']['wbi_img'];
-
-      final mixinKey = getMixinKey(
-        Utils.getFileName(wbiUrls['img_url'], fileExt: false) +
-            Utils.getFileName(wbiUrls['sub_url'], fileExt: false),
-      );
-
-      _localCache.put(LocalCacheKey.mixinKey, mixinKey);
-
+    if (resp.data case {
+      'data': {
+        'wbi_img': {'img_url': final String image, 'sub_url': final String sub},
+      },
+    }) {
+      final key =
+          Utils.getFileName(image, fileExt: false) +
+          Utils.getFileName(sub, fileExt: false);
+      if (key.length < _mixinKeyEncTab.length) return '';
+      final mixinKey = getMixinKey(key);
+      if (_requestDate == date) {
+        await _localCache.putAll({
+          LocalCacheKey.mixinKey: mixinKey,
+          LocalCacheKey.timeStamp: date.millisecondsSinceEpoch,
+        });
+      }
       return mixinKey;
-    } catch (_) {
+    } else {
       return '';
     }
   }
 
+  static bool isSameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
   static FutureOr<String> getWbiKeys() {
     final nowDate = DateTime.now();
-    if (DateTime.fromMillisecondsSinceEpoch(
-          _localCache.get(LocalCacheKey.timeStamp, defaultValue: 0) as int,
-        ).day ==
-        nowDate.day) {
+    if (isSameDay(
+      DateTime.fromMillisecondsSinceEpoch(
+        _localCache.get(LocalCacheKey.timeStamp, defaultValue: 0) as int,
+      ),
+      nowDate,
+    )) {
       final String? mixinKey = _localCache.get(LocalCacheKey.mixinKey);
-      if (mixinKey != null) return mixinKey;
-      return _future ??= _getWbiKeys();
-    } else {
-      return _future = _localCache
-          .put(LocalCacheKey.timeStamp, nowDate.millisecondsSinceEpoch)
-          .then((_) => _getWbiKeys());
+      if (mixinKey != null && mixinKey.isNotEmpty) return mixinKey;
     }
+    if (_future != null && isSameDay(_requestDate!, nowDate)) return _future!;
+    _requestDate = nowDate;
+    return _future = _getWbiKeys(nowDate).whenComplete(() {
+      if (_requestDate == nowDate) _future = null;
+    });
   }
 
   static Future<Map<String, Object>> makSign(

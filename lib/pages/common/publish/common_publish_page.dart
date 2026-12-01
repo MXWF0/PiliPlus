@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 import 'dart:math' show max;
 
@@ -28,7 +27,7 @@ abstract class CommonPublishPage<T> extends StatefulWidget {
 abstract class CommonPublishPageState<T extends CommonPublishPage>
     extends State<T>
     with WidgetsBindingObserver {
-  late bool _paused = false;
+  bool _restoreFocusOnResume = false;
   late final FocusNode focusNode;
   late final ChatBottomPanelContainerController<PanelType> controller;
   TextEditingController get editController;
@@ -65,7 +64,7 @@ abstract class CommonPublishPageState<T extends CommonPublishPage>
     initPubState();
 
     if (widget.autofocus) {
-      _requestFocus(duration: const Duration(milliseconds: 300));
+      requestInputFocus();
     }
   }
 
@@ -92,36 +91,28 @@ abstract class CommonPublishPageState<T extends CommonPublishPage>
     super.dispose();
   }
 
-  void _safeRequestFocus() {
-    if (mounted) {
-      focusNode.requestFocus();
-    }
-  }
-
-  void _requestFocus({Duration duration = const Duration(microseconds: 200)}) {
-    Timer(duration, _safeRequestFocus);
+  @protected
+  void requestInputFocus() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && ModalRoute.of(context)?.isCurrent != false) {
+        focusNode.requestFocus();
+      }
+    });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == .resumed) {
-      if (_paused) {
-        _paused = false;
+      if (_restoreFocusOnResume) {
+        _restoreFocusOnResume = false;
         final panelType = this.panelType.value;
         if (panelType == .keyboard || panelType == .none) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (focusNode.hasFocus) {
-              focusNode.unfocus();
-              _requestFocus();
-            } else {
-              _requestFocus();
-            }
-          });
+          requestInputFocus();
         }
       }
     } else if (state == .paused) {
-      _paused = true;
-      if (focusNode.hasFocus) {
+      _restoreFocusOnResume = focusNode.hasFocus;
+      if (_restoreFocusOnResume) {
         focusNode.unfocus();
       }
     }

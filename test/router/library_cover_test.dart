@@ -14,6 +14,7 @@ import 'package:PiliPlus/pages/common/multi_select/base.dart';
 import 'package:PiliPlus/pages/fav_detail/controller.dart';
 import 'package:PiliPlus/pages/fav_detail/widget/fav_video_card.dart';
 import 'package:PiliPlus/pages/history/widgets/item.dart';
+import 'package:PiliPlus/pages/mine/widgets/history_item.dart';
 import 'package:PiliPlus/router/layered_page_transition.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
@@ -132,10 +133,19 @@ void main() {
           business: 'archive',
         ),
       );
-      for (final kind in ['fav', 'history', 'mismatch', 'leave']) {
+      for (final kind in [
+        'fav',
+        'history',
+        'mismatch',
+        'leave',
+        'mine',
+        'tab',
+      ]) {
+        final inMine = kind == 'mine' || kind == 'tab';
+        var mineActive = true, refreshes = 0;
         mismatch = kind == 'mismatch';
-        portrait = kind == 'fav' || kind == 'history';
-        hold = kind == 'leave';
+        portrait = kind == 'fav' || kind == 'history' || inMine;
+        hold = kind == 'leave' || kind == 'tab';
         await tester.pumpWidget(
           GetMaterialApp(
             navigatorObservers: [MaterialApp.createMaterialHeroController()],
@@ -151,6 +161,12 @@ void main() {
                       height: 160,
                       child: kind == 'fav'
                           ? FavVideoCardH(item: item, index: 0, ctr: fav)
+                          : inMine
+                          ? MineHistoryItem(
+                              item: history,
+                              isMineActive: () => mineActive,
+                              onPop: () => refreshes++,
+                            )
                           : HistoryItem(
                               item: history,
                               ctr: _Selection(),
@@ -176,21 +192,31 @@ void main() {
         tester
             .widget<NetworkImgLayer>(find.byType(NetworkImgLayer))
             .onImageReady!(image);
-        await tester.tap(find.byType(InkWell).first);
+        final card = inMine
+            ? find.byType(NetworkImgLayer)
+            : find.byType(InkWell).first;
+        await tester.tap(card);
         await tester.pumpAndSettle();
         if (hold) {
           expect(deferred, isNotNull);
           final count = requests;
-          await tester.tap(find.byType(InkWell).first);
+          await tester.tap(card);
           await tester.pumpAndSettle();
           expect(requests, count);
-          Get.toNamed('/other');
-          await tester.pumpAndSettle();
+          if (inMine) {
+            mineActive = false;
+          } else {
+            Get.toNamed('/other');
+            await tester.pumpAndSettle();
+          }
           deferred!();
           await tester.pumpAndSettle();
-          expect(Get.currentRoute, '/other');
-          Get.back<void>();
-          await tester.pumpAndSettle();
+          expect(Get.currentRoute, inMine ? '/' : '/other');
+          expect(refreshes, 0);
+          if (!inMine) {
+            Get.back<void>();
+            await tester.pumpAndSettle();
+          }
           await tester.pumpWidget(const SizedBox());
           Get.reset();
           continue;
@@ -219,10 +245,11 @@ void main() {
         }
         Get.back<void>();
         await tester.pumpAndSettle();
+        if (inMine) expect(refreshes, 1);
         expect(tester.takeException(), isNull);
         if (!mismatch) {
           final count = requests;
-          await tester.tap(find.byType(InkWell).first);
+          await tester.tap(card);
           await tester.pumpAndSettle();
           expect(requests, count);
           expect(Get.arguments['coverTransition'], isA<CoverTransitionData>());
@@ -237,7 +264,7 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         Get.reset();
       }
-      expect(requests, 4);
+      expect(requests, 6);
       Request.dio.close(force: true);
       await tester.runAsync(() async {
         await Hive.close();

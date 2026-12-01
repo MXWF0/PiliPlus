@@ -5,7 +5,7 @@ import 'package:PiliPlus/pages/subscription/widgets/item.dart' show onPushSub;
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:material_ui/material_ui.dart';
 
-class MineSubItem extends StatelessWidget {
+class MineSubItem extends StatefulWidget {
   const MineSubItem({
     super.key,
     required this.item,
@@ -16,11 +16,18 @@ class MineSubItem extends StatelessWidget {
   final VoidCallback onPop;
 
   @override
+  State<MineSubItem> createState() => _MineSubItemState();
+}
+
+class _MineSubItemState extends State<MineSubItem> {
+  late final heroTag = Utils.makeHeroTag(widget.item.id);
+
+  @override
   Widget build(BuildContext context) {
-    final heroTag = Utils.makeHeroTag(item.id);
+    final item = widget.item;
     final label = item.type2Label;
     return GestureDetector(
-      onTap: () => onPushSub(label, heroTag, item)?.whenComplete(onPop),
+      onTap: () => onPushSub(label, heroTag, item)?.whenComplete(widget.onPop),
       behavior: .opaque,
       child: Column(
         crossAxisAlignment: .start,

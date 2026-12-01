@@ -28,8 +28,10 @@ mixin BaseLaterController
   void onRemove() {
     showConfirmDialog(
       context: Get.context!,
-      title: const Text('提示'),
-      content: const Text('确认删除所选稍后再看吗？'),
+      title: const Text('删除稍后再看'),
+      content: const Text('确认删除所选的稍后再看视频吗？'),
+      confirmLabel: '删除',
+      destructive: true,
       onConfirm: () async {
         final removeList = allChecked.toSet();
         SmartDialog.showLoading(msg: '请求中');
@@ -47,34 +49,21 @@ mixin BaseLaterController
 
   // single
   void toViewDel(BuildContext context, int index, int aid) {
-    showDialog(
+    showConfirmDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('提示'),
-        content: const Text('即将移除该视频，确定是否移除'),
-        actions: [
-          TextButton(
-            onPressed: Get.back,
-            child: Text(
-              '取消',
-              style: TextStyle(color: Theme.of(context).colorScheme.outline),
-            ),
-          ),
-          TextButton(
-            onPressed: () async {
-              Get.back();
-              final res = await UserHttp.toViewDel(aids: aid);
-              if (res.isSuccess) {
-                loadingState
-                  ..value.data!.removeAt(index)
-                  ..refresh();
-                updateCount?.call(1);
-              }
-            },
-            child: const Text('确认移除'),
-          ),
-        ],
-      ),
+      title: const Text('移除视频'),
+      content: const Text('即将从稍后再看移除该视频，是否继续？'),
+      confirmLabel: '确认移除',
+      destructive: true,
+      onConfirm: () async {
+        final res = await UserHttp.toViewDel(aids: aid);
+        if (res.isSuccess) {
+          loadingState
+            ..value.data!.removeAt(index)
+            ..refresh();
+          updateCount?.call(1);
+        }
+      },
     );
   }
 }

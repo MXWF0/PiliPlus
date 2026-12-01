@@ -1,29 +1,28 @@
 import 'dart:io' show Platform;
 
-import 'package:PiliPlus/common/skeleton/video_card_h.dart';
-import 'package:PiliPlus/common/skeleton/video_card_v.dart';
-import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/common/widgets/advanced_materials.dart';
 import 'package:PiliPlus/common/widgets/animated_height.dart';
 import 'package:PiliPlus/common/widgets/color_palette.dart';
-import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/main.dart' show MyApp;
-import 'package:PiliPlus/models/common/home_tab_type.dart';
-import 'package:PiliPlus/models/common/nav_bar_config.dart';
+import 'package:PiliPlus/models/common/theme/palette_style.dart';
 import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
 import 'package:PiliPlus/models/common/theme/theme_type.dart';
+import 'package:PiliPlus/mx/design/acrylic_preview.dart';
+import 'package:PiliPlus/mx/design/mx_progressive_app_bar.dart';
+import 'package:PiliPlus/mx/design/theme_reveal.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
+import 'package:PiliPlus/mx/setting/grouped_setting_list.dart';
 import 'package:PiliPlus/pages/mine/controller.dart';
 import 'package:PiliPlus/pages/setting/slide_color_picker.dart';
 import 'package:PiliPlus/pages/setting/widgets/popup_item.dart';
 import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
 import 'package:PiliPlus/pages/setting/widgets/switch_item.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
-import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:collection/collection.dart';
-import 'package:flex_seed_scheme/flex_seed_scheme.dart';
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -50,7 +49,7 @@ class Item {
 
 class _ColorSelectPageState extends State<ColorSelectPage> {
   final ctr = Get.put(_ColorSelectController());
-  FlexSchemeVariant _dynamicSchemeVariant = Pref.schemeVariant;
+  AppPaletteStyle _paletteStyle = Pref.paletteStyle;
 
   Future<void> _onChanged([bool? val]) async {
     val ??= !ctr.dynamicColor.value;
@@ -79,206 +78,427 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
     final subTitleStyle = theme.textTheme.labelMedium!.copyWith(
       color: theme.colorScheme.outline,
     );
-    final padding = MediaQuery.viewPaddingOf(
-      context,
-    ).copyWith(top: 0, bottom: 0);
-    return SimpleScaffold(
-      appBar: AppBar(title: const Text('选择应用主题')),
-      body: ListView(
-        padding: .only(
-          bottom: MediaQuery.viewPaddingOf(context).bottom + 100,
+    final highlightKey = mxSettingRouteTarget(context);
+    final safe = MediaQuery.viewPaddingOf(context);
+    return MxProgressiveScaffold(
+      title: const Text('选择应用主题'),
+      body: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          safe.left + WeekoStyle.pageInset,
+          MxProgressiveScaffold.topInsetOf(context) + 8,
+          safe.right + WeekoStyle.pageInset,
+          safe.bottom + 24,
         ),
-        children: [
-          ListTile(
-            onTap: () async {
-              final result = await showDialog<ThemeType>(
-                context: context,
-                builder: (context) => SelectDialog<ThemeType>(
-                  title: '主题模式',
-                  value: ctr.themeType.value,
-                  values: ThemeType.values.map((e) => (e, e.label)).toList(),
-                ),
-              );
-              if (result != null) {
-                try {
-                  Get.find<MineController>().themeType.value = result;
-                } catch (_) {}
-                ctr.themeType.value = result;
-                GStorage.setting.put(SettingBoxKey.themeMode, result.index);
-                Get.changeThemeMode(ThemeUtils.themeMode = result.toThemeMode);
-              }
-            },
-            leading: const Icon(Icons.flashlight_on_outlined),
-            title: Text('主题模式', style: titleStyle),
-            subtitle: Obx(
-              () => Text(
-                '当前模式：${ctr.themeType.value.label}',
-                style: subTitleStyle,
-              ),
-            ),
-          ),
-          Obx(
-            () => PopupListTile<FlexSchemeVariant>(
-              enabled: !ctr.dynamicColor.value,
-              leading: const Icon(Icons.palette_outlined),
-              title: const Text('调色板风格'),
-              value: () =>
-                  (_dynamicSchemeVariant, _dynamicSchemeVariant.variantName),
-              itemBuilder: (_) => FlexSchemeVariant.values
-                  .map(
-                    (e) => PopupMenuItem(value: e, child: Text(e.variantName)),
-                  )
-                  .toList(),
-              onSelected: (value, setState) {
-                _dynamicSchemeVariant = value;
-                GStorage.setting
-                    .put(SettingBoxKey.schemeVariant, value.index)
-                    .whenComplete(Get.updateMyAppTheme);
-              },
-            ),
-          ),
-          if (!Platform.isIOS)
-            Obx(
-              () => ListTile(
-                title: const Text('动态取色'),
-                leading: ExcludeFocus(
-                  child: Checkbox(
-                    value: ctr.dynamicColor.value,
-                    onChanged: _onChanged,
-                    materialTapTargetSize: .shrinkWrap,
-                    visualDensity: const .new(horizontal: -4, vertical: -4),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 820),
+            child: Column(
+              crossAxisAlignment: .stretch,
+              spacing: WeekoStyle.sectionSpacing,
+              children: [
+                WeekoSection(
+                  title: '主题与材质',
+                  child: WeekoRowStyle(
+                    child: Column(
+                      crossAxisAlignment: .stretch,
+                      children: [
+                        ListTile(
+                          onTap: () async {
+                            final result = await showDialog<ThemeType>(
+                              context: context,
+                              builder: (context) => SelectDialog<ThemeType>(
+                                title: '主题模式',
+                                value: ctr.themeType.value,
+                                values: ThemeType.values
+                                    .map((e) => (e, e.label))
+                                    .toList(),
+                              ),
+                            );
+                            if (result != null && context.mounted) {
+                              ThemeReveal.change(result.toThemeMode, () {
+                                try {
+                                  Get.find<MineController>().themeType.value =
+                                      result;
+                                } catch (_) {}
+                                ctr.themeType.value = result;
+                                GStorage.setting.put(
+                                  SettingBoxKey.themeMode,
+                                  result.index,
+                                );
+                                Get.changeThemeMode(
+                                  ThemeUtils.themeMode = result.toThemeMode,
+                                );
+                              });
+                            }
+                          },
+                          leading: const Icon(Icons.flashlight_on_outlined),
+                          title: Text('主题模式', style: titleStyle),
+                          subtitle: Obx(
+                            () => Text(
+                              '当前模式：${ctr.themeType.value.label}',
+                              style: subTitleStyle,
+                            ),
+                          ),
+                        ),
+                        mxSettingTarget(
+                          highlightKey,
+                          'colorSetting:调色板风格',
+                          Obx(
+                            () => PopupListTile<AppPaletteStyle>(
+                              enabled: !ctr.dynamicColor.value,
+                              leading: const Icon(Icons.palette_outlined),
+                              title: const Text('调色板风格'),
+                              value: () => (
+                                _paletteStyle,
+                                _paletteStyle.label,
+                              ),
+                              itemBuilder: (_) => AppPaletteStyle.values
+                                  .map(
+                                    (e) => PopupMenuItem(
+                                      value: e,
+                                      child: Text(e.label),
+                                    ),
+                                  )
+                                  .toList(),
+                              onSelected: (value, refresh) {
+                                setState(() {
+                                  _paletteStyle = value;
+                                });
+                                refresh();
+                                GStorage.setting
+                                    .put(
+                                      SettingBoxKey.schemeVariant,
+                                      value.storageValue,
+                                    )
+                                    .whenComplete(Get.updateMyAppTheme);
+                              },
+                            ),
+                          ),
+                        ),
+                        if (!Platform.isIOS)
+                          mxSettingTarget(
+                            highlightKey,
+                            'colorSetting:动态取色',
+                            Obx(
+                              () => ListTile(
+                                title: const Text('动态取色'),
+                                leading: ExcludeFocus(
+                                  child: Checkbox(
+                                    value: ctr.dynamicColor.value,
+                                    onChanged: _onChanged,
+                                    materialTapTargetSize: .shrinkWrap,
+                                    visualDensity: const .new(
+                                      horizontal: -4,
+                                      vertical: -4,
+                                    ),
+                                  ),
+                                ),
+                                onTap: _onChanged,
+                              ),
+                            ),
+                          ),
+                        mxSettingTarget(
+                          highlightKey,
+                          'colorSetting:柔和动态色',
+                          SetSwitchItem(
+                            title: '柔和动态色',
+                            subtitle: '降低主题强调色饱和度，保持原亮度',
+                            leading: const Icon(Icons.tonality),
+                            setKey: SettingBoxKey.softDynamicColors,
+                            onChanged: (_) => Get.updateMyAppTheme(),
+                          ),
+                        ),
+                        mxSettingTarget(
+                          highlightKey,
+                          'colorSetting:高级材质',
+                          SetSwitchItem(
+                            title: '高级材质',
+                            subtitle: '浮层背景模糊与半透明主题色',
+                            leading: const Icon(Icons.blur_on),
+                            setKey: SettingBoxKey.advancedMaterials,
+                            onChanged: (val) {
+                              ctr.advancedMaterials.value = val;
+                              Get.updateMyAppTheme();
+                            },
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                          child: Obx(
+                            () => MxAcrylicPreview(
+                              enabled: ctr.advancedMaterials.value,
+                              opacity: theme.brightness == Brightness.dark
+                                  ? ctr.advancedMaterialDarkOpacity.value
+                                  : ctr.advancedMaterialLightOpacity.value,
+                              blur: ctr.advancedMaterialBlur.value,
+                            ),
+                          ),
+                        ),
+                        mxSettingTarget(
+                          highlightKey,
+                          'colorSetting:材质不透明度',
+                          Builder(
+                            builder: (context) {
+                              final brightness = Theme.of(context).brightness;
+                              final isDark = brightness == Brightness.dark;
+                              final defaultOpacity =
+                                  AdvancedMaterials.defaultOpacityFor(
+                                    brightness,
+                                  );
+                              final defaultPercent = (defaultOpacity * 100)
+                                  .round();
+                              final opacityRx = isDark
+                                  ? ctr.advancedMaterialDarkOpacity
+                                  : ctr.advancedMaterialLightOpacity;
+                              final opacityKey = isDark
+                                  ? SettingBoxKey.advancedMaterialDarkOpacity
+                                  : SettingBoxKey.advancedMaterialLightOpacity;
+                              return Obx(
+                                () => AnimatedHeightWidgetExt(
+                                  expand: ctr.advancedMaterials.value,
+                                  duration: const Duration(milliseconds: 200),
+                                  child: Column(
+                                    crossAxisAlignment: .stretch,
+                                    children: [
+                                      WeekoSliderTile(
+                                        label: '材质不透明度',
+                                        valueText:
+                                            '${(opacityRx.value * 100).round()}%',
+                                        value: opacityRx.value,
+                                        min: AdvancedMaterials.minOpacity,
+                                        max: AdvancedMaterials.maxOpacity,
+                                        divisions: 80,
+                                        inputScale: 100,
+                                        inputDecimals: 0,
+                                        inputSuffix: '%',
+                                        resetTooltip: '恢复默认 ($defaultPercent%)',
+                                        onChanged: (val) {
+                                          opacityRx.value =
+                                              (val * 100).round() / 100;
+                                        },
+                                        onChangeEnd: (val) async {
+                                          final rounded =
+                                              (val * 100).round() / 100;
+                                          opacityRx.value = rounded;
+                                          await GStorage.setting.put(
+                                            opacityKey,
+                                            rounded,
+                                          );
+                                          Get.updateMyAppTheme();
+                                        },
+                                        onReset: () async {
+                                          opacityRx.value = defaultOpacity;
+                                          await GStorage.setting.put(
+                                            opacityKey,
+                                            defaultOpacity,
+                                          );
+                                          Get.updateMyAppTheme();
+                                        },
+                                      ),
+                                      Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          WeekoStyle.rowInset,
+                                          0,
+                                          WeekoStyle.rowInset,
+                                          10,
+                                        ),
+                                        child: Text(
+                                          '当前${isDark ? '深色' : '浅色'}默认 $defaultPercent%（浅50%/深55%），数值越低越通透，点击百分比可手动输入',
+                                          style: subTitleStyle,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        mxSettingTarget(
+                          highlightKey,
+                          'colorSetting:模糊半径',
+                          Obx(
+                            () => AnimatedHeightWidgetExt(
+                              expand: ctr.advancedMaterials.value,
+                              duration: const Duration(milliseconds: 200),
+                              child: Column(
+                                crossAxisAlignment: .stretch,
+                                children: [
+                                  WeekoSliderTile(
+                                    label: '模糊半径',
+                                    valueText:
+                                        '${ctr.advancedMaterialBlur.value.round()}',
+                                    value: ctr.advancedMaterialBlur.value,
+                                    min: AdvancedMaterials.minBlur,
+                                    max: AdvancedMaterials.maxBlur,
+                                    divisions: 30,
+                                    inputScale: 1,
+                                    inputDecimals: 0,
+                                    inputSuffix: '',
+                                    resetTooltip:
+                                        '恢复默认 (${AdvancedMaterials.defaultBlur.round()})',
+                                    onChanged: (val) {
+                                      ctr.advancedMaterialBlur.value = val
+                                          .roundToDouble();
+                                    },
+                                    onChangeEnd: (val) async {
+                                      final rounded = val.roundToDouble();
+                                      ctr.advancedMaterialBlur.value = rounded;
+                                      await GStorage.setting.put(
+                                        SettingBoxKey.advancedMaterialBlur,
+                                        rounded,
+                                      );
+                                      Get.updateMyAppTheme();
+                                    },
+                                    onReset: () async {
+                                      ctr.advancedMaterialBlur.value =
+                                          AdvancedMaterials.defaultBlur;
+                                      await GStorage.setting.put(
+                                        SettingBoxKey.advancedMaterialBlur,
+                                        AdvancedMaterials.defaultBlur,
+                                      );
+                                      Get.updateMyAppTheme();
+                                    },
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      WeekoStyle.rowInset,
+                                      0,
+                                      WeekoStyle.rowInset,
+                                      10,
+                                    ),
+                                    child: Text(
+                                      '默认 ${AdvancedMaterials.defaultBlur.round()}，数值越低背景轮廓越清晰，点击数值可手动输入',
+                                      style: subTitleStyle,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                onTap: _onChanged,
-              ),
+                Obx(
+                  () => AnimatedHeightWidgetExt(
+                    expand: !ctr.dynamicColor.value,
+                    duration: const Duration(milliseconds: 200),
+                    child: WeekoSection(
+                      title: '主题配色',
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: _buildColorPanel(),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          SetSwitchItem(
-            title: '柔和动态色',
-            subtitle: '降低主题强调色饱和度，保持原亮度',
-            leading: const Icon(Icons.tonality),
-            setKey: SettingBoxKey.softDynamicColors,
-            onChanged: (_) => Get.updateMyAppTheme(),
           ),
-          SetSwitchItem(
-            title: '高级材质',
-            subtitle: '浮层背景模糊与半透明主题色',
-            leading: const Icon(Icons.blur_on),
-            setKey: SettingBoxKey.advancedMaterials,
-            onChanged: (_) => Get.updateMyAppTheme(),
-          ),
-          Padding(
-            padding: padding + const .all(12),
-            child: Obx(_buildColorPanel),
-          ),
-          Padding(
-            padding: padding,
-            child: const _Preview(),
-          ),
-        ],
+        ),
       ),
     );
   }
 
   Widget _buildColorPanel() {
     final currentColor = ctr.currentColor.value;
-    return AnimatedHeightWidgetExt(
-      expand: !ctr.dynamicColor.value,
-      duration: const Duration(milliseconds: 200),
-      child: Wrap(
-        spacing: 22,
-        runSpacing: 18,
-        alignment: .center,
-        children: [
-          Builder(
-            builder: (context) {
-              final isCurr = currentColor > colorThemeTypes.length;
-              final color = isCurr
-                  ? Color(currentColor)
-                  : colorThemeTypes[currentColor].color;
-              return GestureDetector(
-                behavior: .opaque,
-                onTap: () {
-                  showDialog(
-                    context: context,
-                    builder: (context) => AlertDialog(
-                      clipBehavior: .hardEdge,
-                      contentPadding: const .symmetric(vertical: 16),
-                      title: const Text('Color Picker'),
-                      content: SlideColorPicker(
-                        color: color,
-                        onChanged: (Color? color) {
-                          if (color != null) {
-                            final res = color.toARGB32();
-                            ctr.currentColor.value = res;
-                            GStorage.setting
-                                .put(SettingBoxKey.customColor, res)
-                                .whenComplete(Get.updateMyAppTheme);
-                          }
-                        },
-                      ),
+    return Wrap(
+      spacing: 22,
+      runSpacing: 18,
+      alignment: .center,
+      children: [
+        Builder(
+          builder: (context) {
+            final isCurr = currentColor > colorThemeTypes.length;
+            final color = isCurr
+                ? Color(currentColor)
+                : colorThemeTypes[currentColor].color;
+            return GestureDetector(
+              behavior: .opaque,
+              onTap: () {
+                showDialog(
+                  context: context,
+                  builder: (dialogContext) => WeekoDialog(
+                    contentPadding: const .symmetric(vertical: 16),
+                    title: const Text('自定义主题色'),
+                    content: SlideColorPicker(
+                      color: color,
+                      onChanged: (Color? color) {
+                        if (color != null) {
+                          final res = color.toARGB32();
+                          ctr.currentColor.value = res;
+                          GStorage.setting
+                              .put(SettingBoxKey.customColor, res)
+                              .whenComplete(Get.updateMyAppTheme);
+                        }
+                      },
                     ),
-                  );
-                },
-                child: Column(
-                  spacing: 3,
-                  children: [
-                    ColorPalette(
-                      colorScheme: color.asColorSchemeSeed(
-                        _dynamicSchemeVariant,
-                        theme.brightness,
-                      ),
-                      selected: isCurr,
+                    actions: WeekoActionRow(
+                      onCancel: () => Navigator.of(dialogContext).pop(),
+                      cancelLabel: '关闭',
                     ),
-                    Text(
-                      '自定义',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isCurr
-                            ? null
-                            : theme.colorScheme.onSurfaceVariant,
-                      ),
+                  ),
+                );
+              },
+              child: Column(
+                spacing: 3,
+                children: [
+                  ColorPalette(
+                    colorScheme: _paletteStyle.buildColorScheme(
+                      color,
+                      theme.brightness,
                     ),
-                  ],
-                ),
-              );
-            },
-          ),
-          ...colorThemeTypes.mapIndexed(
-            (i, e) {
-              final color = e.color;
-              final isCurr = currentColor == i;
-              return GestureDetector(
-                behavior: .opaque,
-                onTap: () {
-                  ctr.currentColor.value = i;
-                  GStorage.setting
-                      .put(SettingBoxKey.customColor, i)
-                      .whenComplete(Get.updateMyAppTheme);
-                },
-                child: Column(
-                  spacing: 3,
-                  children: [
-                    ColorPalette(
-                      colorScheme: color.asColorSchemeSeed(
-                        _dynamicSchemeVariant,
-                        theme.brightness,
-                      ),
-                      selected: isCurr,
+                    selected: isCurr,
+                  ),
+                  Text(
+                    '自定义',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isCurr ? null : theme.colorScheme.onSurfaceVariant,
                     ),
-                    Text(
-                      e.label,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: isCurr ? null : theme.colorScheme.outline,
-                      ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+        ...colorThemeTypes.mapIndexed(
+          (i, e) {
+            final color = e.color;
+            final isCurr = currentColor == i;
+            return GestureDetector(
+              behavior: .opaque,
+              onTap: () {
+                ctr.currentColor.value = i;
+                GStorage.setting
+                    .put(SettingBoxKey.customColor, i)
+                    .whenComplete(Get.updateMyAppTheme);
+              },
+              child: Column(
+                spacing: 3,
+                children: [
+                  ColorPalette(
+                    colorScheme: _paletteStyle.buildColorScheme(
+                      color,
+                      theme.brightness,
                     ),
-                  ],
-                ),
-              );
-            },
-          ),
-        ],
-      ),
+                    selected: isCurr,
+                  ),
+                  Text(
+                    e.label,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: isCurr ? null : theme.colorScheme.outline,
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ],
     );
   }
 }
@@ -287,118 +507,10 @@ class _ColorSelectController extends GetxController {
   final RxBool dynamicColor = Pref.dynamicColor.obs;
   final RxInt currentColor = Pref.customColor.obs;
   final Rx<ThemeType> themeType = Pref.themeType.obs;
-}
-
-class _Preview extends StatelessWidget {
-  const _Preview();
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = ColorScheme.of(context);
-    const cardH = SizedBox(
-      height: 110,
-      child: VideoCardHSkeleton(skeleton: false),
-    );
-    const cardV = Expanded(
-      child: SizedBox(
-        height: 200,
-        child: Card(child: VideoCardVSkeleton(skeleton: false)),
-      ),
-    );
-    final child = Column(
-      crossAxisAlignment: .start,
-      children: [
-        Padding(
-          padding: const .fromLTRB(14, 8, 14, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 44,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: const .all(.circular(25)),
-                      color: colorScheme.onSecondaryContainer.withValues(
-                        alpha: 0.05,
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        const SizedBox(width: 14),
-                        Icon(
-                          Icons.search_outlined,
-                          color: colorScheme.onSecondaryContainer,
-                        ),
-                        const SizedBox(width: 10),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 4),
-              IconButton(
-                onPressed: () {},
-                icon: const Icon(Icons.notifications_none),
-              ),
-              const SizedBox(width: 8),
-              IconButton(
-                style: IconButton.styleFrom(
-                  padding: .zero,
-                  backgroundColor: colorScheme.onInverseSurface,
-                ),
-                onPressed: () {},
-                icon: Icon(
-                  Icons.person_rounded,
-                  size: 22,
-                  color: colorScheme.primary,
-                ),
-              ),
-            ],
-          ),
-        ),
-        DefaultTabController(
-          initialIndex: 1,
-          length: HomeTabType.values.length,
-          child: SizedBox(
-            height: 42,
-            child: TabBar(
-              dividerHeight: 0,
-              tabs: HomeTabType.values.map((e) => Tab(text: e.label)).toList(),
-            ),
-          ),
-        ),
-        const Padding(
-          padding: .symmetric(horizontal: Style.safeSpace, vertical: 5),
-          child: Row(
-            spacing: 8,
-            children: [cardV, cardV],
-          ),
-        ),
-        cardH,
-        cardH,
-        const SizedBox(height: 5),
-        NavigationBar(
-          destinations: NavigationBarType.values
-              .map(
-                (item) => NavigationDestination(
-                  icon: item.icon,
-                  label: item.label,
-                ),
-              )
-              .toList(),
-        ),
-      ],
-    );
-
-    return ExcludeFocus(
-      child: IgnorePointer(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const .new(maxWidth: 380),
-            child: child,
-          ),
-        ),
-      ),
-    );
-  }
+  final RxBool advancedMaterials = Pref.advancedMaterials.obs;
+  final RxDouble advancedMaterialLightOpacity =
+      Pref.advancedMaterialLightOpacity.obs;
+  final RxDouble advancedMaterialDarkOpacity =
+      Pref.advancedMaterialDarkOpacity.obs;
+  final RxDouble advancedMaterialBlur = Pref.advancedMaterialBlur.obs;
 }

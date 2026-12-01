@@ -3,6 +3,8 @@ import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/fav_type.dart';
+import 'package:PiliPlus/mx/design/mx_floating_island.dart';
+import 'package:PiliPlus/mx/design/mx_progressive_app_bar.dart';
 import 'package:PiliPlus/pages/fav/article/controller.dart';
 import 'package:PiliPlus/pages/fav/cheese/controller.dart';
 import 'package:PiliPlus/pages/fav/topic/controller.dart';
@@ -53,78 +55,80 @@ class _FavPageState extends State<FavPage> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     return SimpleScaffold(
-      appBar: AppBar(
+      appBar: MxProgressiveAppBar(
         title: const Text('我的收藏'),
         actions: [
           Obx(
             () => _showVideoFavMenu.value
-                ? IconButton(
-                    onPressed: () => Get.toNamed('/createFav')?.then(
-                      (data) {
-                        if (data != null) {
-                          final list =
-                              _favController.loadingState.value.dataOrNull;
-                          if (list != null && list.isNotEmpty) {
-                            list.insert(1, data);
-                            _favController.loadingState.refresh();
-                          } else {
-                            _favController.loadingState.value = Success([data]);
-                          }
-                        }
-                      },
-                    ),
-                    icon: const Icon(Icons.add),
-                    tooltip: '新建收藏夹',
-                  )
-                : const SizedBox.shrink(),
-          ),
-          Obx(
-            () => _showVideoFavMenu.value
-                ? IconButton(
-                    onPressed: () {
-                      if (_favController.loadingState.value.isSuccess) {
-                        if (!_favController.isEnd) {
-                          SmartDialog.showToast('加载全部收藏夹再排序');
-                          return;
-                        }
-                        Get.to(
-                          FavFolderSortPage(favController: _favController),
-                        );
-                      }
-                    },
-                    icon: const Icon(Icons.sort),
-                    tooltip: '收藏夹排序',
-                  )
-                : const SizedBox.shrink(),
-          ),
-          Obx(
-            () => _showVideoFavMenu.value
-                ? IconButton(
-                    onPressed: () {
-                      if (_favController.loadingState.value case Success(
-                        :final response,
-                      )) {
-                        try {
-                          final item = response!.first;
-                          Get.toNamed(
-                            '/favSearch',
-                            arguments: {
-                              'type': 1,
-                              'mediaId': item.id,
-                              'title': item.title,
-                              'count': item.mediaCount,
-                              'isOwner': true,
+                ? Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 14),
+                    child: MxCapsuleIsland(
+                      children: [
+                        MxIslandAction(
+                          onPressed: () => Get.toNamed('/createFav')?.then(
+                            (data) {
+                              if (data != null) {
+                                final list =
+                                    _favController.loadingState.value.dataOrNull;
+                                if (list != null && list.isNotEmpty) {
+                                  list.insert(1, data);
+                                  _favController.loadingState.refresh();
+                                } else {
+                                  _favController.loadingState.value = Success([
+                                    data,
+                                  ]);
+                                }
+                              }
                             },
-                          );
-                        } catch (_) {}
-                      }
-                    },
-                    icon: const Icon(Icons.search_outlined),
-                    tooltip: '搜索',
+                          ),
+                          icon: const Icon(Icons.add),
+                          tooltip: '新建收藏夹',
+                        ),
+                        MxIslandAction(
+                          onPressed: () {
+                            if (_favController.loadingState.value.isSuccess) {
+                              if (!_favController.isEnd) {
+                                SmartDialog.showToast('加载全部收藏夹再排序');
+                                return;
+                              }
+                              Get.to(
+                                FavFolderSortPage(
+                                  favController: _favController,
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.sort),
+                          tooltip: '收藏夹排序',
+                        ),
+                        MxIslandAction(
+                          onPressed: () {
+                            if (_favController.loadingState.value case Success(
+                              :final response,
+                            )) {
+                              try {
+                                final item = response!.first;
+                                Get.toNamed(
+                                  '/favSearch',
+                                  arguments: {
+                                    'type': 1,
+                                    'mediaId': item.id,
+                                    'title': item.title,
+                                    'count': item.mediaCount,
+                                    'isOwner': true,
+                                  },
+                                );
+                              } catch (_) {}
+                            }
+                          },
+                          icon: const Icon(Icons.search_outlined),
+                          tooltip: '搜索',
+                        ),
+                      ],
+                    ),
                   )
                 : const SizedBox.shrink(),
           ),
-          const SizedBox(width: 6),
         ],
       ),
       body: ViewSafeArea(

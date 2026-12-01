@@ -110,6 +110,7 @@ class NormalModel extends SettingsModel {
   final String? title;
   final ValueGetter<String>? getTitle;
   final ValueGetter<String>? getSubtitle;
+  final Listenable? subtitleChanges;
   final Widget Function(ThemeData theme)? getTrailing;
   final void Function(BuildContext context, VoidCallback setState)? onTap;
 
@@ -121,6 +122,7 @@ class NormalModel extends SettingsModel {
     this.title,
     this.getTitle,
     this.getSubtitle,
+    this.subtitleChanges,
     this.getTrailing,
     this.onTap,
   }) : assert(title != null || getTitle != null);
@@ -135,6 +137,7 @@ class NormalModel extends SettingsModel {
     this.getSubtitle,
     this.getTrailing,
   }) : onTap = null,
+       subtitleChanges = null,
        assert(title != null || getTitle != null);
 
   @override
@@ -143,17 +146,23 @@ class NormalModel extends SettingsModel {
   String? get effectiveSubtitle => subtitle ?? getSubtitle?.call();
 
   @override
-  Widget get widget => NormalItem(
-    title: title,
-    getTitle: getTitle,
-    subtitle: subtitle,
-    getSubtitle: getSubtitle,
-    leading: leading,
-    getTrailing: getTrailing,
-    onTap: onTap,
-    contentPadding: contentPadding,
-    titleStyle: titleStyle,
-  );
+  Widget get widget {
+    Widget item() => NormalItem(
+      title: title,
+      getTitle: getTitle,
+      subtitle: subtitle,
+      getSubtitle: getSubtitle,
+      leading: leading,
+      getTrailing: getTrailing,
+      onTap: onTap,
+      contentPadding: contentPadding,
+      titleStyle: titleStyle,
+    );
+    final changes = subtitleChanges;
+    return changes == null
+        ? item()
+        : ListenableBuilder(listenable: changes, builder: (_, _) => item());
+  }
 }
 
 class SwitchModel extends SettingsModel {

@@ -7,6 +7,7 @@ import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/common/video/cdn_type.dart';
 import 'package:PiliPlus/models/common/video/video_type.dart';
 import 'package:PiliPlus/models/video/play/url.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/video_utils.dart';
 import 'package:dio/dio.dart';
@@ -33,9 +34,9 @@ class SelectDialog<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final titleMedium = TextTheme.of(context).titleMedium!;
-    return AlertDialog(
-      clipBehavior: Clip.hardEdge,
+    return WeekoDialog(
       title: Text(title),
+      actions: WeekoActionRow(onCancel: Navigator.of(context).pop),
       constraints: subtitleBuilder != null
           ? const BoxConstraints.tightFor(width: 320)
           : null,

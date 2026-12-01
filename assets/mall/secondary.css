@@ -74,3 +74,31 @@ html[data-pp-page="search"] [data-pp-search-filter] .filter-board .bottom-btn-gr
   background-color: var(--pp-primary) !important;
   color: var(--pp-on-primary) !important;
 }
+
+html[data-pp-dark]:is([data-pp-page="aftersale"], [data-pp-page="address"])
+  :is(.refund-form, .address-form, .address-item, .address-info) {
+  background-color: var(--pp-card) !important;
+  border-color: var(--pp-outline) !important;
+  color: var(--pp-on-surface) !important;
+}
+html[data-pp-dark]:is([data-pp-page="aftersale"], [data-pp-page="address"])
+  :is(.refund-form, .address-form, .address-item, .address-info) :is(label, .address-text) {
+  color: var(--pp-on-surface) !important;
+}
+html[data-pp-dark]:is([data-pp-page="aftersale"], [data-pp-page="address"])
+  :is(.refund-form, .address-form) :is(input:not([type="file"], [type="checkbox"], [type="radio"]), textarea, select) {
+  background-color: var(--pp-search) !important;
+  color: var(--pp-on-surface) !important;
+  border-color: var(--pp-outline) !important;
+}
+html[data-pp-dark]:is([data-pp-page="aftersale"], [data-pp-page="address"])
+  :is(.refund-form, .address-form) :is(input, textarea)::placeholder {
+  color: var(--pp-on-surface-variant) !important;
+}
+html[data-pp-dark][data-pp-page="search"] [data-pp-search-filter] :is(.filter-list-header, .bottom-btn-group) {
+  border-color: var(--pp-outline) !important;
+}
+html[data-pp-dark][data-pp-page="search"] [data-pp-search-filter] .option-list :is(.item.active, .item.selected) {
+  color: var(--pp-primary) !important;
+  border-color: var(--pp-primary) !important;
+}

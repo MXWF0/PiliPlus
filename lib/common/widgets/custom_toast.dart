@@ -1,3 +1,5 @@
+import 'package:PiliPlus/common/widgets/advanced_materials.dart';
+import 'package:PiliPlus/common/widgets/g2_shape_border.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,12 +12,65 @@ class CustomToast extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = ColorScheme.of(context);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final bottomMargin = MediaQuery.viewPaddingOf(context).bottom + 30;
+    const contentPadding = EdgeInsets.symmetric(horizontal: 17, vertical: 10);
+
+    if (AdvancedMaterials.isEnabled(context)) {
+      final isDark = colorScheme.brightness == Brightness.dark;
+      const glassShape = G2ShapeBorder(radius: 20);
+      final bg = Color.alphaBlend(
+        colorScheme.primary.withValues(alpha: isDark ? .20 : .12),
+        AdvancedMaterials.tint(colorScheme),
+      ).withValues(
+        alpha:
+            AdvancedMaterials.resolveOpacity(
+              0.02,
+              brightness: colorScheme.brightness,
+            ) *
+            toastOpacity.clamp(.2, 1.0),
+      );
+      return Padding(
+        padding: EdgeInsets.only(bottom: bottomMargin),
+        child: PhysicalShape(
+          clipper: const ShapeBorderClipper(shape: glassShape),
+          color: Colors.transparent,
+          elevation: 6,
+          shadowColor: colorScheme.shadow.withValues(alpha: isDark ? .48 : .18),
+          child: ClipPath(
+            clipper: const ShapeBorderClipper(shape: glassShape),
+            child: BackdropFilter(
+              filter: AdvancedMaterials.overlayBlur,
+              child: Material(
+                color: bg,
+                shape: glassShape,
+                clipBehavior: Clip.antiAlias,
+                child: AdvancedMaterials.wrapAcrylicOverlay(
+                  shape: glassShape,
+                  brightness: colorScheme.brightness,
+                  outlineColor: colorScheme.onSurface,
+                  child: Padding(
+                    padding: contentPadding,
+                    child: Text(
+                      msg,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Container(
-      margin: .only(
-        bottom: MediaQuery.viewPaddingOf(context).bottom + 30,
-      ),
-      padding: const .symmetric(horizontal: 17, vertical: 10),
+      margin: EdgeInsets.only(bottom: bottomMargin),
+      padding: contentPadding,
       decoration: BoxDecoration(
         color: colorScheme.primaryContainer.withValues(alpha: toastOpacity),
         borderRadius: const .all(.circular(20)),
@@ -40,25 +95,33 @@ class LoadingWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final onSurfaceVariant = theme.colorScheme.onSurfaceVariant;
-    return Container(
-      padding: const .symmetric(horizontal: 30, vertical: 20),
-      decoration: BoxDecoration(
-        color: theme.dialogTheme.backgroundColor,
-        borderRadius: const .all(.circular(15)),
-      ),
-      child: Column(
-        spacing: 20,
-        mainAxisSize: .min,
-        children: [
-          //loading animation
-          CircularProgressIndicator(
-            strokeWidth: 3,
-            valueColor: AlwaysStoppedAnimation(onSurfaceVariant),
+    final colors = theme.colorScheme;
+    final onSurfaceVariant = colors.onSurfaceVariant;
+    final isDark = colors.brightness == Brightness.dark;
+    return SurfaceMaterial(
+      kind: SurfaceMaterialKind.menu,
+      material: Material(
+        color: theme.dialogTheme.backgroundColor ?? colors.surface,
+        shape: const G2ShapeBorder(radius: 18),
+        elevation: 6,
+        shadowColor: colors.shadow.withValues(alpha: isDark ? .45 : .18),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const .symmetric(horizontal: 30, vertical: 20),
+          child: Column(
+            spacing: 20,
+            mainAxisSize: .min,
+            children: [
+              //loading animation
+              CircularProgressIndicator(
+                strokeWidth: 3,
+                valueColor: AlwaysStoppedAnimation(onSurfaceVariant),
+              ),
+              //msg
+              Text(msg, style: TextStyle(color: onSurfaceVariant)),
+            ],
           ),
-          //msg
-          Text(msg, style: TextStyle(color: onSurfaceVariant)),
-        ],
+        ),
       ),
     );
   }
@@ -72,24 +135,32 @@ class NotifyWarning extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final onSurfaceVariant = theme.colorScheme.onSurfaceVariant;
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: const .all(.circular(8)),
-        color: theme.dialogTheme.backgroundColor,
-      ),
-      padding: const .symmetric(horizontal: 20, vertical: 10),
-      child: Column(
-        spacing: 5,
-        mainAxisSize: .min,
-        children: [
-          Icon(
-            Icons.warning_amber_rounded,
-            size: 22,
-            color: onSurfaceVariant,
+    final colors = theme.colorScheme;
+    final onSurfaceVariant = colors.onSurfaceVariant;
+    final isDark = colors.brightness == Brightness.dark;
+    return SurfaceMaterial(
+      kind: SurfaceMaterialKind.menu,
+      material: Material(
+        color: theme.dialogTheme.backgroundColor ?? colors.surface,
+        shape: const G2ShapeBorder(radius: 16),
+        elevation: 6,
+        shadowColor: colors.shadow.withValues(alpha: isDark ? .45 : .18),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const .symmetric(horizontal: 20, vertical: 10),
+          child: Column(
+            spacing: 5,
+            mainAxisSize: .min,
+            children: [
+              Icon(
+                Icons.warning_amber_rounded,
+                size: 22,
+                color: onSurfaceVariant,
+              ),
+              Text(msg, style: TextStyle(color: onSurfaceVariant)),
+            ],
           ),
-          Text(msg, style: TextStyle(color: onSurfaceVariant)),
-        ],
+        ),
       ),
     );
   }

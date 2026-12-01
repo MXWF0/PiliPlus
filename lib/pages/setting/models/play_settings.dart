@@ -6,6 +6,8 @@ import 'package:PiliPlus/models/common/audio_normalization.dart';
 import 'package:PiliPlus/models/common/super_chat_type.dart';
 import 'package:PiliPlus/models/common/super_resolution_type.dart';
 import 'package:PiliPlus/models/common/video/subtitle_pref_type.dart';
+import 'package:PiliPlus/mx/player/fullscreen_panel.dart';
+import 'package:PiliPlus/mx/player/subtitle_panel.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
 import 'package:PiliPlus/pages/setting/pages/fullscreen_sc.dart';
 import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
@@ -29,6 +31,18 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import 'package:material_ui/material_ui.dart';
 
 List<SettingsModel> get playSettings => [
+  const SwitchModel(
+    title: '硬解失败自动切软解',
+    leading: Icon(Icons.memory),
+    setKey: SettingBoxKey.autoSoftwareDecode,
+    defaultVal: true,
+  ),
+  const SwitchModel(
+    title: '卡顿自动切备用线路',
+    leading: Icon(Icons.alt_route),
+    setKey: SettingBoxKey.autoPlaybackLine,
+    defaultVal: true,
+  ),
   NormalModel(
     onTap: (context, setState) => Get.toNamed('/playSpeedSet'),
     leading: const Icon(Icons.speed_outlined),
@@ -261,6 +275,24 @@ List<SettingsModel> get playSettings => [
     leading: const Icon(Icons.closed_caption_outlined),
     getSubtitle: () => '当前选择偏好：${Pref.subtitlePreferenceV2.desc}',
     onTap: _showSubtitleDialog,
+  ),
+  NormalModel(
+    title: '双语字幕',
+    leading: const Icon(Icons.subtitles_outlined),
+    subtitle: '设置副字幕的上下位置',
+    onTap: (context, _) => showSubtitleOrderDialog(context),
+  ),
+  NormalModel(
+    title: '字幕时间微调',
+    leading: const Icon(Icons.av_timer_outlined),
+    subtitle: '调整主、副字幕的时间偏移',
+    onTap: (context, _) => showSubtitleTimingDialog(context),
+  ),
+  NormalModel(
+    title: '全屏控件',
+    subtitle: '调整全屏底栏和更多设置快捷项的显示与顺序',
+    leading: const Icon(Icons.tune),
+    onTap: (context, _) => showFullscreenPanel(context),
   ),
   if (PlatformUtils.isDesktop)
     SwitchModel(

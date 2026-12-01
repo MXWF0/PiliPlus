@@ -293,7 +293,6 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
       child: DynTabBar(
         padding: .zero,
         // isScrollable: true,
-        indicatorSize: .tab,
         tabAlignment: .start,
         controller: tabController,
         labelPadding: const .symmetric(horizontal: 12),

@@ -2,12 +2,16 @@ import 'dart:math';
 
 import 'package:PiliPlus/common/skeleton/video_card_h.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
-mixin GridMixin {
-  late final gridDelegate = Grid.videoCardHDelegate();
+mixin GridMixin<T extends StatefulWidget> on State<T> {
+  SliverGridDelegateWithMaxCrossAxisExtent get gridDelegate {
+    MxConfigScope.watch(context, .feeds);
+    return Grid.videoCardHDelegate();
+  }
 
   Widget get gridSkeleton => SliverGrid(
     gridDelegate: gridDelegate,
@@ -19,7 +23,7 @@ mixin GridMixin {
 }
 
 abstract final class Grid {
-  static final double smallCardWidth = Pref.smallCardWidth;
+  static double get smallCardWidth => Pref.smallCardWidth;
 
   static SliverGridDelegateWithMaxCrossAxisExtent videoCardHDelegate({
     double mainAxisExtent = 110,

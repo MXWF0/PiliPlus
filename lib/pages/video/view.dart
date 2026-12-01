@@ -23,6 +23,7 @@ import 'package:PiliPlus/models/common/episode_panel_type.dart';
 import 'package:PiliPlus/models/common/pgc_episode_type.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_info_model/result.dart';
 import 'package:PiliPlus/models_new/video/video_tag/data.dart';
+import 'package:PiliPlus/mx/media/listening_artwork.dart';
 import 'package:PiliPlus/pages/common/common_intro_controller.dart';
 import 'package:PiliPlus/pages/danmaku/view.dart';
 import 'package:PiliPlus/pages/episode_panel/view.dart';
@@ -93,6 +94,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   final heroTag = Get.arguments['heroTag'];
   final CoverTransitionData? _coverTransition =
       Get.arguments['coverTransition'];
+  static final _listeningReady = Future<void>.value();
   late final bool _openedFromHome;
 
   late final VideoDetailController videoDetailController;
@@ -464,7 +466,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
     addObserverMobile(this);
 
-    plPlayerController?.isLive = false;
+    videoDetailController.plPlayerController.usePlaybackMode(
+      isLive: false,
+      onlyPlayAudio: videoDetailController.onlyPlayAudio,
+    );
     if (videoDetailController.plPlayerController.playerStatus.isPlaying &&
         videoDetailController.playerStatus != PlayerStatus.playing) {
       videoDetailController.plPlayerController.pause();
@@ -1359,43 +1364,47 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         (videoDetailController.horizontalScreen || isPortrait),
     onPopInvokedWithResult:
         videoDetailController.plPlayerController.onPopInvokedWithResult,
-    child: Obx(
-      () =>
-          !videoDetailController.videoState.value ||
-              !videoDetailController.autoPlay ||
-              plPlayerController?.videoController == null
-          ? const SizedBox.shrink()
-          : PLVideoPlayer(
-              maxWidth: width,
-              maxHeight: height,
-              videoHeight: videoHeight,
-              plPlayerController: plPlayerController!,
-              videoDetailController: videoDetailController,
-              introController: introController,
-              headerControl: HeaderControl(
-                key: videoDetailController.headerCtrKey,
-                isPortrait: isPortrait,
-                controller: videoDetailController.plPlayerController,
-                videoDetailCtr: videoDetailController,
-                heroTag: heroTag,
+    child: Obx(() {
+      if (!videoDetailController.videoState.value ||
+          !videoDetailController.autoPlay ||
+          plPlayerController?.videoController == null) {
+        return const SizedBox.shrink();
+      }
+      final listening = videoDetailController.onlyPlayAudio.value;
+      return PLVideoPlayer(
+        maxWidth: width,
+        maxHeight: height,
+        videoHeight: videoHeight,
+        plPlayerController: plPlayerController!,
+        videoDetailController: videoDetailController,
+        introController: introController,
+        headerControl: HeaderControl(
+          key: videoDetailController.headerCtrKey,
+          isPortrait: isPortrait,
+          controller: videoDetailController.plPlayerController,
+          videoDetailCtr: videoDetailController,
+          heroTag: heroTag,
+        ),
+        listeningArtwork: listening
+            ? ListeningArtwork(cover: videoDetailController.cover.value)
+            : null,
+        danmuWidget: listening || (isPipMode && pipNoDanmaku)
+            ? null
+            : Obx(
+                () => PlDanmaku(
+                  key: ValueKey(videoDetailController.cid.value),
+                  isPipMode: isPipMode,
+                  cid: videoDetailController.cid.value,
+                  playerController: plPlayerController!,
+                  isFullScreen: plPlayerController!.isFullScreen.value,
+                  isFileSource: videoDetailController.isFileSource,
+                  size: Size(width, height),
+                ),
               ),
-              danmuWidget: isPipMode && pipNoDanmaku
-                  ? null
-                  : Obx(
-                      () => PlDanmaku(
-                        key: ValueKey(videoDetailController.cid.value),
-                        isPipMode: isPipMode,
-                        cid: videoDetailController.cid.value,
-                        playerController: plPlayerController!,
-                        isFullScreen: plPlayerController!.isFullScreen.value,
-                        isFileSource: videoDetailController.isFileSource,
-                        size: Size(width, height),
-                      ),
-                    ),
-              showEpisodes: showEpisodes,
-              showViewPoints: showViewPoints,
-            ),
-    ),
+        showEpisodes: showEpisodes,
+        showViewPoints: showViewPoints,
+      );
+    }),
   );
 
   late ThemeData theme;
@@ -1655,9 +1664,11 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
               viewport: Size(width, playerHeight),
               transform: videoDetailController.videoTransformController,
               firstFrame: videoDetailController.videoState.value
-                  ? plPlayerController
-                        ?.videoController
-                        ?.waitUntilFirstFrameRendered
+                  ? videoDetailController.onlyPlayAudio.value
+                        ? _listeningReady
+                        : plPlayerController
+                              ?.videoController
+                              ?.waitUntilFirstFrameRendered
                   : null,
               child: player,
             ),

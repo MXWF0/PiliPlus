@@ -1,18 +1,17 @@
 import 'dart:async';
 
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:dio/dio.dart';
 import 'package:http2/http2.dart';
 
 class RetryInterceptor extends Interceptor {
   final Dio _client;
-  final int _count;
-  final int _delay;
-
-  RetryInterceptor(this._client, this._count, this._delay);
+  RetryInterceptor(this._client);
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
-    if (err.requestOptions.responseType == ResponseType.stream) {
+    final count = Pref.retryCount;
+    if (count == 0 || err.requestOptions.responseType == ResponseType.stream) {
       return handler.next(err);
     }
     if (err.response != null) {
@@ -56,13 +55,14 @@ class RetryInterceptor extends Interceptor {
         case DioExceptionType.connectionTimeout:
         case DioExceptionType.sendTimeout:
         case DioExceptionType.unknown:
-          if ((err.requestOptions.extra['_rt'] ??= 0) < _count &&
+          if ((err.requestOptions.extra['_rt'] ??= 0) < count &&
               err.error
                   is! TransportConnectionException // 网络中断, 此时请求可能已经被服务器所接收
                   ) {
             Timer(
               Duration(
-                milliseconds: ++err.requestOptions.extra['_rt'] * _delay,
+                milliseconds:
+                    ++err.requestOptions.extra['_rt'] * Pref.retryDelay,
               ),
               () => _client
                   .fetch(err.requestOptions)
@@ -79,6 +79,5 @@ class RetryInterceptor extends Interceptor {
     }
   }
 
-  RetryInterceptor copyWith({Dio? client, int? count, int? delay}) =>
-      .new(client ?? _client, count ?? _count, delay ?? _delay);
+  RetryInterceptor copyWith({Dio? client}) => .new(client ?? _client);
 }

@@ -652,13 +652,15 @@ abstract final class VideoHttp {
     if (res.data['code'] == 0) {
       try {
         final replyInfo = RequestUtils.replyCast(res.data['data']['reply']);
-        GStorage.reply?.put(
-          replyInfo.id.toString(),
-          (replyInfo.deepCopy()
-                ..unknownFields.clear()
-                ..clearTrackInfo())
-              .writeToBuffer(),
-        );
+        if (Pref.saveReply) {
+          GStorage.reply?.put(
+            replyInfo.id.toString(),
+            (replyInfo.deepCopy()
+                  ..unknownFields.clear()
+                  ..clearTrackInfo())
+                .writeToBuffer(),
+          );
+        }
         return Success(replyInfo);
       } catch (e, s) {
         Utils.reportError(e, s);

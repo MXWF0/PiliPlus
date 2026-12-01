@@ -19,6 +19,7 @@ import 'package:PiliPlus/models/common/sponsor_block/segment_type.dart';
 import 'package:PiliPlus/models/common/sponsor_block/skip_type.dart';
 import 'package:PiliPlus/models/common/super_chat_type.dart';
 import 'package:PiliPlus/models/common/super_resolution_type.dart';
+import 'package:PiliPlus/models/common/theme/palette_style.dart';
 import 'package:PiliPlus/models/common/theme/theme_type.dart';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/common/video/cdn_type.dart';
@@ -49,6 +50,9 @@ import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart';
 
 abstract final class Pref {
+  static bool get watchStatsEnabled =>
+      _setting.get(SettingBoxKey.watchStatsEnabled) == true;
+
   static final Box _setting = GStorage.setting;
   static final Box _video = GStorage.video;
   static final Box _localCache = GStorage.localCache;
@@ -360,11 +364,17 @@ abstract final class Pref {
   static int get dynamicPeriod =>
       _setting.get(SettingBoxKey.dynamicPeriod, defaultValue: 5);
 
-  static FlexSchemeVariant get schemeVariant =>
-      FlexSchemeVariant.values[_setting.get(
-        SettingBoxKey.schemeVariant,
-        defaultValue: FlexSchemeVariant.material3Legacy.index,
-      )];
+  static AppPaletteStyle get paletteStyle => AppPaletteStyle.fromStorage(
+    (_setting.get(SettingBoxKey.schemeVariant) as num?)?.toInt(),
+  );
+
+  static FlexSchemeVariant get schemeVariant {
+    final raw = (_setting.get(SettingBoxKey.schemeVariant) as num?)?.toInt();
+    if (raw == null || raw < 0 || raw >= FlexSchemeVariant.values.length) {
+      return FlexSchemeVariant.tonalSpot;
+    }
+    return FlexSchemeVariant.values[raw];
+  }
 
   static double get danmakuFontScaleFS => _setting.get(
     SettingBoxKey.danmakuFontScaleFS,
@@ -382,6 +392,37 @@ abstract final class Pref {
 
   static double get subtitleFontScale =>
       _setting.get(SettingBoxKey.subtitleFontScale, defaultValue: 1.0);
+
+  static double get subtitleDelay {
+    final value = _setting.get(SettingBoxKey.subtitleDelay);
+    return value is num && value.isFinite
+        ? value.toDouble().clamp(-5.0, 5.0)
+        : 0;
+  }
+
+  static bool get subtitleSecondaryAbove =>
+      _setting.get(SettingBoxKey.subtitleSecondaryAbove) == true;
+
+  static Object? get fullscreenBottomControls =>
+      _setting.get(SettingBoxKey.fullscreenBottomControls);
+
+  static Object? get fullscreenQuickActions =>
+      _setting.get(SettingBoxKey.fullscreenQuickActions);
+
+  static int get downloadConcurrency =>
+      switch (_setting.get(SettingBoxKey.downloadConcurrency)) {
+        final int count when count >= 1 && count <= 4 => count,
+        _ => 2,
+      };
+
+  static bool get downloadWifiOnly =>
+      _setting.get(SettingBoxKey.downloadWifiOnly) == true;
+
+  static int get downloadRateLimit =>
+      switch (_setting.get(SettingBoxKey.downloadRateLimit)) {
+        final int limit when [2, 5, 10].contains(limit) => limit,
+        _ => 0,
+      };
 
   static double get subtitleFontScaleFS =>
       _setting.get(SettingBoxKey.subtitleFontScaleFS, defaultValue: 1.5);
@@ -475,6 +516,12 @@ abstract final class Pref {
 
   static bool get mergeDanmaku =>
       _setting.get(SettingBoxKey.mergeDanmaku, defaultValue: false);
+
+  static bool get danmakuSmartFold =>
+      _setting.get(SettingBoxKey.danmakuSmartFold) == true;
+
+  static bool get danmakuFeaturedOnly =>
+      _setting.get(SettingBoxKey.danmakuFeaturedOnly) == true;
 
   static bool get showHotRcmd =>
       _setting.get(SettingBoxKey.showHotRcmd, defaultValue: false);
@@ -761,6 +808,23 @@ abstract final class Pref {
   static bool get advancedMaterials =>
       _setting.get(SettingBoxKey.advancedMaterials, defaultValue: false);
 
+  static double get advancedMaterialOpacity => advancedMaterialLightOpacity;
+
+  static double get advancedMaterialLightOpacity => (_setting.get(
+    SettingBoxKey.advancedMaterialLightOpacity,
+    defaultValue: 0.50,
+  ) as num).toDouble().clamp(0.20, 1.00);
+
+  static double get advancedMaterialDarkOpacity => (_setting.get(
+    SettingBoxKey.advancedMaterialDarkOpacity,
+    defaultValue: 0.55,
+  ) as num).toDouble().clamp(0.20, 1.00);
+
+  static double get advancedMaterialBlur => (_setting.get(
+    SettingBoxKey.advancedMaterialBlur,
+    defaultValue: 14.0,
+  ) as num).toDouble().clamp(0.0, 30.0);
+
   static bool get enableSystemProxy =>
       _setting.get(SettingBoxKey.enableSystemProxy, defaultValue: false);
 
@@ -814,6 +878,12 @@ abstract final class Pref {
 
   static bool get enableHA =>
       _setting.get(SettingBoxKey.enableHA, defaultValue: true);
+
+  static bool get autoSoftwareDecode =>
+      _setting.get(SettingBoxKey.autoSoftwareDecode) != false;
+
+  static bool get autoPlaybackLine =>
+      _setting.get(SettingBoxKey.autoPlaybackLine) != false;
 
   static Set<int> get danmakuBlockType => Set<int>.from(
     _setting.get(SettingBoxKey.danmakuBlockType, defaultValue: const <int>{}),

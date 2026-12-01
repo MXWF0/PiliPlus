@@ -197,8 +197,7 @@ Future<void> _showCDNDialog(BuildContext context, VoidCallback setState) async {
     builder: (context) => const CdnSelectDialog(),
   );
   if (res != null) {
-    VideoUtils.cdnService = res;
-    await GStorage.setting.put(SettingBoxKey.CDNService, res.name);
+    await GStorage.putSetting(SettingBoxKey.CDNService, res.name);
     setState();
   }
 }

@@ -7,14 +7,16 @@ import 'package:PiliPlus/common/widgets/scroll_physics.dart'
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/models/common/later_view_type.dart';
 import 'package:PiliPlus/models_new/later/list.dart';
+import 'package:PiliPlus/mx/design/mx_floating_island.dart';
+import 'package:PiliPlus/mx/design/mx_popover_menu.dart';
 import 'package:PiliPlus/pages/later/base_controller.dart';
 import 'package:PiliPlus/pages/later/controller.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:get/get.dart';
-import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
 class LaterPage extends StatefulWidget {
@@ -193,117 +195,151 @@ class _LaterPageState extends State<LaterPage>
       ],
       child: AppBar(
         title: const Text('稍后再看'),
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        automaticallyImplyLeading: false,
+        leadingWidth: ModalRoute.of(context)?.impliesAppBarDismissal == true
+            ? 60
+            : null,
+        leading: ModalRoute.of(context)?.impliesAppBarDismissal == true
+            ? const Padding(
+                padding: EdgeInsetsDirectional.only(start: 12),
+                child: Center(child: MxBackIsland()),
+              )
+            : null,
+        titleSpacing: ModalRoute.of(context)?.impliesAppBarDismissal == true
+            ? null
+            : 16,
+        systemOverlayStyle: theme.brightness == Brightness.dark
+            ? SystemUiOverlayStyle.light
+            : SystemUiOverlayStyle.dark,
         actions: [
-          IconButton(
-            tooltip: '搜索',
-            onPressed: () {
-              final mid = Accounts.main.mid;
-              Get.toNamed(
-                '/laterSearch',
-                arguments: {
-                  'type': 0,
-                  'mediaId': mid,
-                  'mid': mid,
-                  'title': '稍后再看',
-                  'count': _baseCtr.counts[LaterViewType.all.index],
+          MxCapsuleIsland(
+            children: [
+              MxIslandAction(
+                tooltip: '搜索',
+                onPressed: () {
+                  final mid = Accounts.main.mid;
+                  Get.toNamed(
+                    '/laterSearch',
+                    arguments: {
+                      'type': 0,
+                      'mediaId': mid,
+                      'mid': mid,
+                      'title': '稍后再看',
+                      'count': _baseCtr.counts[LaterViewType.all.index],
+                    },
+                  );
                 },
-              );
-            },
-            icon: const Icon(Icons.search),
-          ),
-          Builder(
-            key: _sortKey,
-            builder: (context) {
-              final value = currCtr().asc.value;
-              return PopupMenuButton(
-                initialValue: value,
-                tooltip: '排序',
-                onSelected: (value) => currCtr()
-                  ..asc.value = value
-                  ..onReload(),
-                borderRadius: const .all(.circular(20)),
-                child: Padding(
-                  padding: const .symmetric(horizontal: 12, vertical: 6),
-                  child: Text.rich(
-                    style: TextStyle(fontSize: 14, height: 1, color: color),
-                    strutStyle: const StrutStyle(
-                      leading: 0,
-                      height: 1,
-                      fontSize: 14,
-                    ),
-                    TextSpan(
-                      children: [
-                        TextSpan(text: value ? '最早添加' : '最近添加'),
-                        WidgetSpan(
-                          alignment: .middle,
-                          child: Icon(
-                            size: 14,
-                            MdiIcons.unfoldMoreHorizontal,
-                            color: color,
-                          ),
+                icon: const Icon(Icons.search),
+              ),
+              Builder(
+                key: _sortKey,
+                builder: (btnContext) {
+                  final value = currCtr().asc.value;
+                  return Tooltip(
+                    message: '排序',
+                    child: InkWell(
+                      borderRadius: const BorderRadius.all(Radius.circular(16)),
+                      onTap: () async {
+                        final selected = await showMxPopoverMenu<bool>(
+                          context: btnContext,
+                          anchor: mxAnchorFromContext(btnContext),
+                          selectedValue: value,
+                          items: const [
+                            MxMenuOption(value: false, label: '最近添加'),
+                            MxMenuOption(value: true, label: '最早添加'),
+                          ],
+                        );
+                        if (selected != null && selected != value) {
+                          currCtr()
+                            ..asc.value = selected
+                            ..onReload();
+                        }
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 6,
                         ),
-                      ],
-                      style: TextStyle(color: color),
-                    ),
-                  ),
-                ),
-                itemBuilder: (_) => [
-                  const PopupMenuItem(
-                    value: false,
-                    child: Text('最近添加'),
-                  ),
-                  const PopupMenuItem(
-                    value: true,
-                    child: Text('最早添加'),
-                  ),
-                ],
-              );
-            },
-          ),
-          PopupMenuButton(
-            tooltip: '清空',
-            borderRadius: const .all(.circular(20)),
-            child: Padding(
-              padding: const .symmetric(horizontal: 12, vertical: 6),
-              child: Text.rich(
-                style: TextStyle(fontSize: 14, height: 1, color: color),
-                strutStyle: const StrutStyle(
-                  leading: 0,
-                  height: 1,
-                  fontSize: 14,
-                ),
-                TextSpan(
-                  children: [
-                    const TextSpan(text: '清空'),
-                    WidgetSpan(
-                      alignment: .middle,
-                      child: Icon(
-                        size: 14,
-                        MdiIcons.unfoldMoreHorizontal,
-                        color: color,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 2,
+                          children: [
+                            Text(
+                              value ? '最早添加' : '最近添加',
+                              style: TextStyle(fontSize: 13, color: color),
+                            ),
+                            Icon(
+                              Icons.unfold_more_rounded,
+                              size: 14,
+                              color: color,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ],
-                  style: TextStyle(color: color),
+                  );
+                },
+              ),
+              Builder(
+                builder: (btnContext) => Tooltip(
+                  message: '清空',
+                  child: InkWell(
+                    borderRadius: const BorderRadius.all(Radius.circular(16)),
+                    onTap: () {
+                      showMxPopoverMenu<int>(
+                        context: btnContext,
+                        anchor: mxAnchorFromContext(btnContext),
+                        items: [
+                          MxMenuOption(
+                            value: 1,
+                            label: '清空失效',
+                            onTap: () => currCtr().toViewClear(context, 1),
+                          ),
+                          MxMenuOption(
+                            value: 2,
+                            label: '清空看完',
+                            onTap: () => currCtr().toViewClear(context, 2),
+                          ),
+                          MxMenuOption(
+                            value: 0,
+                            label: '清空全部',
+                            destructive: true,
+                            onTap: () => currCtr().toViewClear(context),
+                          ),
+                        ],
+                      );
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 2,
+                        children: [
+                          Text(
+                            '清空',
+                            style: TextStyle(fontSize: 13, color: color),
+                          ),
+                          Icon(
+                            Icons.unfold_more_rounded,
+                            size: 14,
+                            color: color,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ),
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                onTap: () => currCtr().toViewClear(context, 1),
-                child: const Text('清空失效'),
-              ),
-              PopupMenuItem(
-                onTap: () => currCtr().toViewClear(context, 2),
-                child: const Text('清空看完'),
-              ),
-              PopupMenuItem(
-                onTap: () => currCtr().toViewClear(context),
-                child: const Text('清空全部'),
               ),
             ],
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 14),
         ],
       ),
     );

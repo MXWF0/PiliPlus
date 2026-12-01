@@ -15,9 +15,11 @@ class BottomSheet_ extends BottomSheet {
     required super.onClosing,
     required super.builder,
     this.dragHeight = kBottomSheetDragHeight,
+    this.opaqueContent = false,
   });
 
   final double dragHeight;
+  final bool opaqueContent;
 
   @override
   BottomSheetState<BottomSheet_> createState() => _MiniBottomSheetState();
@@ -61,16 +63,20 @@ class _MiniBottomSheetState extends BottomSheetState<BottomSheet_> {
         bottomSheetTheme.constraints ??
         defaults.constraints;
 
+    final material = Material(
+      color: bottomSheetTheme.backgroundColor ?? defaults.backgroundColor,
+      shape: bottomSheetTheme.shape ?? defaults.shape,
+      clipBehavior: widget.opaqueContent ? Clip.antiAlias : Clip.none,
+      child: widget.builder(context),
+    );
     Widget bottomSheet = KeyedSubtree(
       key: childKey,
-      child: SurfaceMaterial(
-        kind: SurfaceMaterialKind.bottomSheet,
-        material: Material(
-          color: bottomSheetTheme.backgroundColor ?? defaults.backgroundColor,
-          shape: bottomSheetTheme.shape ?? defaults.shape,
-          child: widget.builder(context),
-        ),
-      ),
+      child: widget.opaqueContent
+          ? material
+          : SurfaceMaterial(
+              kind: SurfaceMaterialKind.bottomSheet,
+              material: material,
+            ),
     );
 
     if (constraints != null && constraints != const BoxConstraints()) {

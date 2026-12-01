@@ -15,9 +15,7 @@ Widget tabBarView({
   children: children,
 );
 
-SpringDescription kSpringDescription = _customSpringDescription();
-
-SpringDescription _customSpringDescription() {
+SpringDescription get kSpringDescription {
   final List<double> springDescription = Pref.springDescription;
   return SpringDescription(
     mass: springDescription[0],

@@ -96,6 +96,8 @@ abstract final class ThemeUtils {
       ),
       popupMenuTheme: PopupMenuThemeData(
         shape: const G2ShapeBorder(radius: 20),
+        elevation: 6,
+        shadowColor: colorScheme.shadow.withValues(alpha: isDark ? .45 : .18),
         surfaceTintColor: isDark ? colorScheme.surfaceContainerHighest : null,
       ),
       cardTheme: CardThemeData(
@@ -140,7 +142,7 @@ abstract final class ThemeUtils {
         ),
         decoration: const BoxDecoration(
           color: Color(0xE6616161), // Colors.grey[700]!.withValues(alpha: 0.9)
-          borderRadius: BorderRadius.all(Radius.circular(4)),
+          borderRadius: BorderRadius.all(Radius.circular(10)),
         ),
       ),
       cupertinoOverrideTheme: CupertinoThemeData(
@@ -176,6 +178,14 @@ abstract final class ThemeUtils {
     final scheme = result.colorScheme;
     final softIcons = Pref.softDynamicColors;
     return result.copyWith(
+      tabBarTheme: result.tabBarTheme.copyWith(
+        indicatorSize: TabBarIndicatorSize.label,
+        indicator: UnderlineTabIndicator(
+          borderSide: BorderSide(color: scheme.primary, width: 3),
+          borderRadius: const BorderRadius.all(Radius.circular(3)),
+          insets: const EdgeInsets.symmetric(horizontal: 3),
+        ),
+      ),
       iconTheme: softIcons
           ? result.iconTheme.copyWith(color: scheme.primary)
           : result.iconTheme,

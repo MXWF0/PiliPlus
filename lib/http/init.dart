@@ -7,6 +7,7 @@ import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/retry_interceptor.dart';
 import 'package:PiliPlus/http/user.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/accounts/account_manager/account_mgr.dart';
@@ -27,11 +28,11 @@ class Request {
 
   static final Request _instance = Request._internal();
   static late AccountManager accountManager;
-  static final _enableHttp2 = Pref.enableHttp2;
   static late final Dio dio;
   static Dio? _http11Dio;
-  static Dio get http11Dio =>
-      _http11Dio ??= _enableHttp2 ? _cloneHttp11Dio() : dio;
+  static Dio get http11Dio => dio.httpClientAdapter is Http2Adapter
+      ? _http11Dio ??= _cloneHttp11Dio()
+      : dio;
   factory Request() => _instance;
 
   /// 设置cookie
@@ -116,6 +117,22 @@ class Request {
   }
 
   static Timer? _networkChangeDebounce;
+  static var _adapterSettings = _readAdapterSettings();
+
+  static (bool, bool, bool, String, String) _readAdapterSettings() => (
+    Pref.enableHttp2,
+    Pref.badCertificateCallback,
+    Pref.enableSystemProxy,
+    Pref.systemProxyHost,
+    Pref.systemProxyPort,
+  );
+
+  static void _onNetworkPreferencesChanged() {
+    final next = _readAdapterSettings();
+    if (next == _adapterSettings) return;
+    _adapterSettings = next;
+    _replaceAdapter(force: false);
+  }
 
   static void _onConnectivityChanged(List<ConnectivityResult> result) {
     if (listEquals(result, const [ConnectivityResult.none])) {
@@ -156,7 +173,7 @@ class Request {
               ..autoUncompress = false, // Http2Adapter没有自动解压, 统一行为
     );
 
-    final connectionManager = _enableHttp2
+    final connectionManager = Pref.enableHttp2
         ? ConnectionManager(
             idleTimeout: const Duration(seconds: 15),
             onClientCreate: enableSystemProxy
@@ -177,21 +194,22 @@ class Request {
 
   @pragma('vm:notify-debugger-on-exception')
   static void _resetAdaptersForNetworkChange() {
-    try {
-      final (h11, connectionManager) = _createPool();
-      if (connectionManager != null) {
-        (dio.httpClientAdapter as Http2Adapter)
-          ..connectionManager.close(force: true)
-          ..connectionManager = connectionManager
-          ..fallbackAdapter.close(force: true)
-          ..fallbackAdapter = h11;
-        _http11Dio?.httpClientAdapter = h11;
-      } else {
-        dio
-          ..httpClientAdapter.close(force: true)
-          ..httpClientAdapter = h11;
-      }
-    } catch (_) {}
+    _replaceAdapter(force: true);
+  }
+
+  static void _replaceAdapter({required bool force}) {
+    final old = dio.httpClientAdapter;
+    final (h11, connectionManager) = _createPool();
+    dio.httpClientAdapter = connectionManager == null
+        ? h11
+        : Http2Adapter(connectionManager, fallbackAdapter: h11);
+    _http11Dio?.httpClientAdapter = h11;
+    if (connectionManager == null) {
+      dio.options.headers['connection'] = 'keep-alive';
+    } else {
+      dio.options.headers.remove('connection');
+    }
+    old.close(force: force);
   }
 
   /*
@@ -209,7 +227,7 @@ class Request {
       //Http请求头.
       headers: {
         'user-agent': 'Dart/3.6 (dart:io)', // Http2Adapter不会自动添加标头
-        if (!_enableHttp2) 'connection': 'keep-alive',
+        if (!Pref.enableHttp2) 'connection': 'keep-alive',
         'accept-encoding': 'br,gzip',
       },
       responseDecoder: _responseDecoder, // Http2Adapter没有自动解压
@@ -219,16 +237,16 @@ class Request {
     final (h11, connectionManager) = _createPool();
 
     dio = Dio(options)
-      ..httpClientAdapter = _enableHttp2
-          ? Http2Adapter(connectionManager, fallbackAdapter: h11)
-          : h11;
+      ..httpClientAdapter = connectionManager == null
+          ? h11
+          : Http2Adapter(connectionManager, fallbackAdapter: h11);
 
     // 先于其他Interceptor
-    if (Pref.retryCount != 0) {
-      dio.interceptors.add(
-        RetryInterceptor(dio, Pref.retryCount, Pref.retryDelay),
-      );
-    }
+    dio.interceptors.add(RetryInterceptor(dio));
+    _adapterSettings = _readAdapterSettings();
+    MxConfigBus.instance
+        .revision(.network)
+        .addListener(_onNetworkPreferencesChanged);
 
     // 日志拦截器 输出请求、响应内容
     if (kDebugMode) {

@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
+import 'package:PiliPlus/mx/setting/grouped_setting_list.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:collection/collection.dart';
@@ -62,46 +64,60 @@ class _SetDisplayModeState extends State<SetDisplayMode> {
 
   @override
   Widget build(BuildContext context) {
+    final safe = MediaQuery.viewPaddingOf(context);
     return SimpleScaffold(
       appBar: AppBar(title: const Text('屏幕帧率设置')),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding:
-                MediaQuery.viewPaddingOf(context).copyWith(top: 0, bottom: 0) +
-                const EdgeInsets.only(left: 25, top: 10, bottom: 5),
-            child: Text(
-              '没有生效？重启app试试',
-              style: TextStyle(color: Theme.of(context).colorScheme.outline),
-            ),
-          ),
-          Expanded(
-            child: RadioGroup(
-              onChanged: (newMode) {
-                FlutterDisplayMode.setPreferredMode(newMode!).whenComplete(
-                  () => Timer(const Duration(milliseconds: 100), fetchAll),
-                );
-              },
-              groupValue: preferred,
-              child: ListView.builder(
-                itemCount: modes.length,
-                padding: .only(
-                  bottom: MediaQuery.viewPaddingOf(context).bottom,
+      body: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          safe.left + WeekoStyle.pageInset,
+          8,
+          safe.right + WeekoStyle.pageInset,
+          safe.bottom + 24,
+        ),
+        child: Column(
+          crossAxisAlignment: .stretch,
+          spacing: 12,
+          children: [
+            mxSettingTarget(
+              mxSettingRouteTarget(context),
+              'displayModeSetting:设置',
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(
+                  '没有生效？重启app试试',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: ColorScheme.of(context).onSurfaceVariant,
+                  ),
                 ),
-                itemBuilder: (context, index) {
-                  final DisplayMode mode = modes[index];
-                  return RadioListTile<DisplayMode>(
-                    value: mode,
-                    title: mode == DisplayMode.auto
-                        ? const Text('自动')
-                        : Text('$mode${mode == active ? '  [系统]' : ''}'),
-                  );
-                },
               ),
             ),
-          ),
-        ],
+            if (modes.isNotEmpty)
+              WeekoSection(
+                title: '可用刷新率',
+                child: RadioGroup(
+                  onChanged: (newMode) {
+                    FlutterDisplayMode.setPreferredMode(newMode!).whenComplete(
+                      () => Timer(const Duration(milliseconds: 100), fetchAll),
+                    );
+                  },
+                  groupValue: preferred,
+                  child: Column(
+                    mainAxisSize: .min,
+                    children: [
+                      for (final mode in modes)
+                        RadioListTile<DisplayMode>(
+                          contentPadding: WeekoStyle.rowPadding,
+                          value: mode,
+                          title: mode == DisplayMode.auto
+                              ? const Text('自动')
+                              : Text('$mode${mode == active ? '  [系统]' : ''}'),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

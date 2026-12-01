@@ -1,9 +1,11 @@
 import 'dart:io' show Platform;
 import 'dart:math' as math;
 
-import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/common/widgets/advanced_materials.dart';
 import 'package:PiliPlus/common/widgets/draggable_sheet/dyn.dart';
 import 'package:PiliPlus/common/widgets/marquee.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
+import 'package:PiliPlus/mx/dlna/dlna_remote_controller.dart';
 import 'package:PiliPlus/pages/live_room/controller.dart';
 import 'package:PiliPlus/pages/setting/models/play_settings.dart'
     show showPlayerVolumeDialog;
@@ -18,6 +20,7 @@ import 'package:PiliPlus/utils/ios/pip_helper.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:PiliPlus/utils/video_utils.dart';
 import 'package:collection/collection.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -185,10 +188,10 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
               height: btnHeight,
               tooltip: '仅播放音频',
               onTap: () {
-                plPlayerController.onlyPlayAudio.toggle();
+                liveController.onlyPlayAudio.toggle();
                 widget.onPlayAudio();
               },
-              icon: plPlayerController.onlyPlayAudio.value
+              icon: liveController.onlyPlayAudio.value
                   ? const Icon(
                       size: 18,
                       MdiIcons.musicCircle,
@@ -239,49 +242,47 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
           if (plPlayerController.videoPlayerController case final player?)
             SizedBox.square(
               dimension: 30,
-              child: PopupMenuButton(
+              child: PopupMenuButton<int>(
                 iconSize: 18,
                 padding: .zero,
                 iconColor: Colors.white,
+                color: WeekoStyle.darkOverlayColor,
+                shape: WeekoStyle.darkOverlayShape,
+                elevation: 0,
+                surfaceTintColor: Colors.transparent,
                 itemBuilder: (context) => [
-                  PopupMenuItem(
-                    height: 35,
+                  if (liveController.videoUrl != null)
+                    weekoDarkPopupItem(
+                      context,
+                      value: 3,
+                      label: '投屏直播',
+                      leading: const Icon(Icons.cast),
+                      onTap: _castLive,
+                    ),
+                  weekoDarkPopupItem(
+                    context,
+                    value: 0,
+                    label: '切换路线',
+                    leading: const Icon(Icons.alt_route),
                     onTap: _showLiveStreamDialog,
-                    child: const Row(
-                      spacing: 8,
-                      children: [
-                        Icon(Icons.alt_route, size: 17),
-                        Text('切换路线', style: TextStyle(fontSize: 14)),
-                      ],
-                    ),
                   ),
-                  PopupMenuItem(
-                    height: 35,
-                    child: const Row(
-                      spacing: 8,
-                      children: [
-                        Icon(Icons.info_outline, size: 17),
-                        Text('播放信息', style: TextStyle(fontSize: 14)),
-                      ],
-                    ),
+                  weekoDarkPopupItem(
+                    context,
+                    value: 1,
+                    label: '播放信息',
+                    leading: const Icon(Icons.info_outline),
                     onTap: () => HeaderControlState.showPlayerInfo(
                       context,
                       player: player,
                     ),
                   ),
                   if (PlatformUtils.isMobile)
-                    PopupMenuItem(
-                      height: 35,
-                      child: Row(
-                        spacing: 8,
-                        children: [
-                          const Icon(Icons.volume_up, size: 17),
-                          Text(
-                            '播放器音量: ${player.getProperty('volume').subLength(3)}%',
-                            style: const TextStyle(fontSize: 14),
-                          ),
-                        ],
-                      ),
+                    weekoDarkPopupItem(
+                      context,
+                      value: 2,
+                      label:
+                          '播放器音量: ${player.getProperty('volume').subLength(3)}%',
+                      leading: const Icon(Icons.volume_up),
                       onTap: () => showPlayerVolumeDialog(
                         context,
                         () {},
@@ -296,12 +297,34 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
     );
   }
 
+  void _castLive() {
+    final live = widget.liveController;
+    final current = live.videoUrl!;
+    final hls = live.stream
+        .where((stream) => stream.protocolName == 'http_hls')
+        .expand((stream) => stream.format)
+        .expand((format) => format.codec)
+        .firstWhereOrNull((codec) => codec.codecName == 'avc');
+    Get.toNamed(
+      '/dlna',
+      arguments: DlnaCastRequest(
+        media: (
+          url: hls == null ? current : VideoUtils.getLiveCdnUrl(hls),
+          title: live.title.value,
+        ),
+        live: true,
+      ),
+    );
+  }
+
   void _showLiveStreamDialog() {
     final controller = widget.liveController;
     showModalBottomSheet(
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
       constraints: BoxConstraints(
         maxWidth: math.min(640, MediaQuery.shortestSideOf(context)),
       ),
@@ -322,125 +345,143 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
             final secondary = colorScheme.secondary;
             final onSurfaceVariant = colorScheme.onSurfaceVariant;
             final currStyle = TextStyle(fontSize: 14, color: secondary);
-            return Column(
-              children: [
-                InkWell(
-                  onTap: Get.back,
-                  borderRadius: Style.bottomSheetRadius,
-                  child: SizedBox(
-                    height: 35,
-                    child: Center(
-                      child: Container(
-                        width: 32,
-                        height: 3,
-                        decoration: BoxDecoration(
-                          color: colorScheme.outline,
-                          borderRadius: const .all(.circular(1.5)),
-                        ),
+            final panel = WeekoSheetSurface(
+              child: Column(
+                children: [
+                  const WeekoSheetHeader(title: '切换路线'),
+                  Expanded(
+                    child: ListView.separated(
+                      controller: scrollController,
+                      padding: const EdgeInsets.fromLTRB(
+                        WeekoStyle.pageInset,
+                        4,
+                        WeekoStyle.pageInset,
+                        20,
                       ),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: ListView(
-                    controller: scrollController,
-                    padding: .only(
-                      bottom: MediaQuery.viewPaddingOf(context).bottom + 100,
-                    ),
-                    children: controller.stream.mapIndexed((si, stream) {
-                      final isCurrStream = si == controller.streamIndex;
-                      final streamColor = isCurrStream
-                          ? secondary
-                          : onSurfaceVariant;
-                      return _ExpansionTile(
-                        initiallyExpanded: isCurrStream,
-                        iconColor: streamColor,
-                        collapsedIconColor: streamColor,
-                        title: Text(
-                          stream.protocolName ?? si.toString(),
-                          style: isCurrStream
-                              ? currStyle
-                              : const TextStyle(fontSize: 14),
-                        ),
-                        children: stream.format.mapIndexed((fi, format) {
-                          final isCurrFormat =
-                              isCurrStream && fi == controller.formatIndex;
-                          final formatColor = isCurrFormat
-                              ? secondary
-                              : onSurfaceVariant;
-                          return _ExpansionTile(
-                            initiallyExpanded: isCurrFormat,
-                            iconColor: formatColor,
-                            collapsedIconColor: formatColor,
+                      itemCount: controller.stream.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 12),
+                      itemBuilder: (context, si) {
+                        final stream = controller.stream[si];
+                        final isCurrStream = si == controller.streamIndex;
+                        final streamColor = isCurrStream
+                            ? secondary
+                            : onSurfaceVariant;
+                        return WeekoCard(
+                          child: _ExpansionTile(
+                            initiallyExpanded: isCurrStream,
+                            iconColor: streamColor,
+                            collapsedIconColor: streamColor,
                             title: Text(
-                              format.formatName ?? fi.toString(),
-                              style: isCurrFormat
+                              stream.protocolName ?? si.toString(),
+                              style: isCurrStream
                                   ? currStyle
                                   : const TextStyle(fontSize: 14),
                             ),
-                            children: format.codec.mapIndexed((ci, codec) {
-                              final isCurrCodec =
-                                  isCurrFormat && ci == controller.codecIndex;
-                              final codecColor = isCurrCodec
+                            children: stream.format.mapIndexed((fi, format) {
+                              final isCurrFormat =
+                                  isCurrStream && fi == controller.formatIndex;
+                              final formatColor = isCurrFormat
                                   ? secondary
                                   : onSurfaceVariant;
                               return _ExpansionTile(
-                                initiallyExpanded: isCurrCodec,
-                                iconColor: codecColor,
-                                collapsedIconColor: codecColor,
+                                initiallyExpanded: isCurrFormat,
+                                iconColor: formatColor,
+                                collapsedIconColor: formatColor,
                                 title: Text(
-                                  '${codec.codecName ?? ci.toString()} (${codec.currentQn.desc})',
-                                  style: isCurrCodec
+                                  format.formatName ?? fi.toString(),
+                                  style: isCurrFormat
                                       ? currStyle
                                       : const TextStyle(fontSize: 14),
                                 ),
-                                children: codec.urlInfo.mapIndexed((ui, url) {
-                                  final isCurrUrl =
-                                      isCurrCodec &&
-                                      ui == controller.liveUrlIndex;
-                                  return ListTile(
-                                    dense: true,
+                                children: format.codec.mapIndexed((ci, codec) {
+                                  final isCurrCodec =
+                                      isCurrFormat &&
+                                      ci == controller.codecIndex;
+                                  final codecColor = isCurrCodec
+                                      ? secondary
+                                      : onSurfaceVariant;
+                                  return _ExpansionTile(
+                                    initiallyExpanded: isCurrCodec,
+                                    iconColor: codecColor,
+                                    collapsedIconColor: codecColor,
                                     title: Text(
-                                      '${url.host}...',
-                                      style: isCurrUrl
-                                          ? const TextStyle(fontSize: 14)
-                                          : TextStyle(
-                                              fontSize: 14,
-                                              color: onSurfaceVariant,
-                                            ),
+                                      '${codec.codecName ?? ci.toString()} (${codec.currentQn.desc})',
+                                      style: isCurrCodec
+                                          ? currStyle
+                                          : const TextStyle(fontSize: 14),
                                     ),
-                                    selected: isCurrUrl,
-                                    onTap: isCurrUrl
-                                        ? null
-                                        : () {
-                                            Get.back();
-                                            controller.initLiveUrl(
-                                              streamIndex: si,
-                                              formatIndex: fi,
-                                              codecIndex: ci,
-                                              liveUrlIndex: ui,
-                                            );
-                                            GStorage.setting.put(
-                                              SettingBoxKey.liveStream,
-                                              [
-                                                stream.protocolName!,
-                                                format.formatName!,
-                                                codec.codecName!,
-                                              ],
-                                            );
-                                          },
+                                    children: codec.urlInfo.mapIndexed((
+                                      ui,
+                                      url,
+                                    ) {
+                                      final isCurrUrl =
+                                          isCurrCodec &&
+                                          ui == controller.liveUrlIndex;
+                                      return ListTile(
+                                        minTileHeight:
+                                            WeekoStyle.minActionHeight,
+                                        selected: isCurrUrl,
+                                        selectedTileColor:
+                                            WeekoStyle.accentFill(colorScheme),
+                                        title: Text(
+                                          '${url.host}...',
+                                          style: isCurrUrl
+                                              ? const TextStyle(fontSize: 14)
+                                              : TextStyle(
+                                                  fontSize: 14,
+                                                  color: onSurfaceVariant,
+                                                ),
+                                        ),
+                                        trailing: isCurrUrl
+                                            ? Icon(
+                                                Icons.done,
+                                                size: 18,
+                                                color: colorScheme.primary,
+                                              )
+                                            : null,
+                                        onTap: isCurrUrl
+                                            ? null
+                                            : () {
+                                                Get.back();
+                                                controller.initLiveUrl(
+                                                  streamIndex: si,
+                                                  formatIndex: fi,
+                                                  codecIndex: ci,
+                                                  liveUrlIndex: ui,
+                                                );
+                                                GStorage.setting.put(
+                                                  SettingBoxKey.liveStream,
+                                                  [
+                                                    stream.protocolName!,
+                                                    format.formatName!,
+                                                    codec.codecName!,
+                                                  ],
+                                                );
+                                              },
+                                      );
+                                    }).toList(),
                                   );
                                 }).toList(),
                               );
                             }).toList(),
-                          );
-                        }).toList(),
-                      );
-                    }).toList(),
+                          ),
+                        );
+                      },
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             );
+            final theme = Theme.of(context);
+            return theme.brightness == Brightness.dark
+                ? Theme(
+                    data: AdvancedMaterials.playerTheme(
+                      theme,
+                      enabled: AdvancedMaterials.isEnabled(context),
+                    ),
+                    child: panel,
+                  )
+                : panel;
           },
         );
       },

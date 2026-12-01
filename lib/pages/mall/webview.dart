@@ -7,6 +7,11 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/advanced_materials.dart';
 import 'package:PiliPlus/http/browser_ua.dart';
 import 'package:PiliPlus/main.dart' show webViewEnvironment;
+import 'package:PiliPlus/mx/design/mx_floating_island.dart';
+import 'package:PiliPlus/mx/design/mx_popover_menu.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
+import 'package:PiliPlus/mx/mall/loading_surface.dart';
+import 'package:PiliPlus/mx/mall/toolbar_actions.dart';
 import 'package:PiliPlus/pages/mall/navigation.dart';
 import 'package:PiliPlus/pages/mall/view.dart';
 import 'package:flutter/services.dart';
@@ -24,16 +29,22 @@ class MallWebView extends StatefulWidget {
     required this.homeStyleSource,
     required this.bottomOverlayInset,
     this.initialUrl,
+    this.depth = 0,
+    this.isSelected = true,
     this.bottomVisibility,
     this.onPageScroll,
+    this.onScrollInactive,
   });
   final VoidCallback onRootBack;
   final String adapterSource;
   final String homeStyleSource;
   final double bottomOverlayInset;
   final Uri? initialUrl;
+  final int depth;
+  final bool isSelected;
   final ValueListenable<double?>? bottomVisibility;
   final void Function(double delta, bool ended, bool atTop)? onPageScroll;
+  final VoidCallback? onScrollInactive;
 
   @override
   State<MallWebView> createState() => MallWebViewState();
@@ -45,10 +56,19 @@ class _MallFrame {
   final int? windowId;
   Uri current;
   InAppWebViewController? controller;
-  double progress = 0;
+  final load = MallDocumentLoad();
+  Uri? documentUri;
   String? failure;
   bool rendererGone = false;
   int? firstDocumentIndex;
+  (double, double, bool)? lastGeometry;
+  String? lastThemeKey;
+  (Uri, String?, String?)? lastShell;
+  Uri? highlightedTicket;
+  String? lastHighlightedTicket;
+  MallPageKind? landingKind;
+  bool refreshPending = false;
+  bool accountChanged = false;
 }
 
 class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
@@ -61,7 +81,10 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
   bool _openingPage = false;
   _MallFrame? _backFrame;
   bool _opensSecondary(_MallFrame frame, Uri target) {
-    if (identical(_backFrame, frame)) return false;
+    if (widget.depth >= MallNavigation.maxSecondaryDepth ||
+        identical(_backFrame, frame)) {
+      return false;
+    }
     final current = frame.windowId != null
         ? _frames.first.current
         : widget.initialUrl ?? frame.current;
@@ -69,33 +92,50 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
   }
 
   _MallFrame get _active => _frames.last;
+  Uri get currentUrl => _active.current;
+  bool _usesController(_MallFrame frame, InAppWebViewController controller) =>
+      mounted && identical(frame.controller?.platform, controller.platform);
+  MallPageKind? _pageKind(_MallFrame frame) =>
+      MallNavigation.pageKind(frame.current) ?? frame.landingKind;
   double _viewportWidth = 0;
   bool _externalPrompt = false;
   bool _loginPrompt = false;
   Map<String, Object> _webTheme = const {};
   String _themeKey = '';
   Timer? _themeUpdate;
-  Timer? _geometryUpdate;
+  int? _geometryUpdate;
   bool _keyboardVisible = false;
+  bool _routeCurrent = true;
+  bool _foreground = true;
+
+  bool get _isActive => widget.isSelected && _routeCurrent && _foreground;
 
   bool get _isAftersaleRoute =>
       widget.initialUrl != null &&
       MallNavigation.pageKind(widget.initialUrl!) == MallPageKind.aftersale;
 
-  double get _bottomInset => MediaQuery.viewInsetsOf(context).bottom > 0
+  double get _bottomInset => _keyboardVisible
       ? 0
       : widget.bottomOverlayInset * (widget.bottomVisibility?.value ?? 1);
 
-  String get _adapter =>
-      '${_isAftersaleRoute ? 'window.__piliMallAftersaleRoute = true;\n' : ''}'
-      '${widget.adapterSource}\nwindow.__piliMallAdapter?.update(${jsonEncode({'width': _viewportWidth, 'bottom': _bottomInset, 'scrollEnabled': widget.onPageScroll != null, 'theme': _webTheme, 'homeStyle': widget.homeStyleSource})});';
+  late final _adapter =
+      'window.__piliMallStyle = ${jsonEncode(widget.homeStyleSource)};\n'
+      '${widget.adapterSource}';
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final current =
+        (ModalRoute.isCurrentOf(context) ?? true) &&
+        TickerMode.valuesOf(context).enabled;
+    if (current != _routeCurrent) {
+      _routeCurrent = current;
+      _activityChanged();
+    }
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     if (keyboardVisible != _keyboardVisible) {
       _keyboardVisible = keyboardVisible;
+      widget.onScrollInactive?.call();
       _updateGeometry();
     }
     final theme = Theme.of(context);
@@ -139,9 +179,6 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
             )
           : 'var(--pp-card)',
       'glass-filter': advanced ? 'blur(calc(var(--pp-unit) * 5))' : 'none',
-      'business-glass': advanced
-          ? cssColor(glass.withValues(alpha: .87))
-          : 'var(--pp-card)',
     };
     final key = jsonEncode(variables);
     if (_themeKey == key) return;
@@ -167,35 +204,91 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
   @override
   void dispose() {
     widget.bottomVisibility?.removeListener(_updateGeometry);
-    _geometryUpdate?.cancel();
+    if (_geometryUpdate case final id?) {
+      WidgetsBinding.instance.cancelFrameCallbackWithId(id);
+    }
     _themeUpdate?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     for (final frame in _frames) {
       frame.controller = null;
+      frame.load.dispose();
     }
     super.dispose();
   }
 
   void _updateGeometry() {
     // Coalesce animation notifications without rebuilding the platform view.
-    _geometryUpdate ??= Timer(const Duration(milliseconds: 32), () {
+    _geometryUpdate ??= WidgetsBinding.instance.scheduleFrameCallback((_) {
       _geometryUpdate = null;
-      if (mounted) {
-        _active.controller?.evaluateJavascript(
-          source:
-              'window.__piliMallAdapter?.updateGeometry($_viewportWidth, $_bottomInset);',
-        );
-      }
+      if (_isActive) _adapt(_active);
     });
   }
 
-  Future<void> _adapt(_MallFrame frame) async {
+  Future<void> _adapt(_MallFrame frame, {bool force = false}) async {
+    final controller = frame.controller;
     if (const {
           'mall.bilibili.com',
           'show.bilibili.com',
         }.contains(frame.current.host) &&
-        frame.controller != null) {
-      await frame.controller!.evaluateJavascript(source: _adapter);
+        controller != null) {
+      final enabled =
+          _isActive &&
+          !_keyboardVisible &&
+          frame == _active &&
+          widget.onPageScroll != null;
+      final geometry = (_viewportWidth, _bottomInset, enabled);
+      final kind = _pageKind(frame);
+      final themeKey = _themeKey;
+      final family = frame == _active ? MallNavigation.webFamily(kind) : null;
+      final shell = (
+        frame.current,
+        family,
+        family == null ? null : kind!.label,
+      );
+      final highlightedTicket = _isActive && frame == _active
+          ? frame.highlightedTicket?.toString() ?? ''
+          : '';
+      final config = <String, Object>{
+        if (force || geometry != frame.lastGeometry) ...{
+          'width': geometry.$1,
+          'bottom': geometry.$2,
+          'scrollEnabled': enabled,
+        },
+        if (force || themeKey != frame.lastThemeKey) 'theme': _webTheme,
+        if (force || highlightedTicket != frame.lastHighlightedTicket)
+          'ticketHighlight': highlightedTicket,
+        if (force || shell != frame.lastShell)
+          'shell': {
+            'href': shell.$1.toString(),
+            'family': shell.$2,
+            'title': shell.$3,
+          },
+      };
+      if (config.isEmpty) return;
+      frame
+        ..lastGeometry = geometry
+        ..lastThemeKey = themeKey
+        ..lastShell = shell
+        ..lastHighlightedTicket = highlightedTicket;
+      try {
+        await controller.evaluateJavascript(
+          source:
+              '(() => { const next = ${jsonEncode(config)}; window.__piliMallConfig = {...window.__piliMallConfig, ...next}; window.__piliMallAdapter?.update(next); })();',
+        );
+      } on PlatformException catch (error) {
+        debugPrint('Mall page adaptation: ${error.code}');
+        if (_usesController(frame, controller) &&
+            frame.lastGeometry == geometry &&
+            frame.lastThemeKey == themeKey &&
+            frame.lastShell == shell &&
+            frame.lastHighlightedTicket == highlightedTicket) {
+          frame
+            ..lastGeometry = null
+            ..lastThemeKey = null
+            ..lastShell = null
+            ..lastHighlightedTicket = null;
+        }
+      }
     }
   }
 
@@ -206,15 +299,61 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
       oldWidget.bottomVisibility?.removeListener(_updateGeometry);
       widget.bottomVisibility?.addListener(_updateGeometry);
     }
-    if (oldWidget.bottomOverlayInset != widget.bottomOverlayInset) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _adapt(_active);
-      });
+    if (oldWidget.bottomOverlayInset != widget.bottomOverlayInset ||
+        oldWidget.bottomVisibility != widget.bottomVisibility) {
+      _updateGeometry();
+    }
+    if (oldWidget.isSelected != widget.isSelected) _activityChanged();
+  }
+
+  void _activityChanged() {
+    widget.onScrollInactive?.call();
+    _adapt(_active);
+    if (_isActive) _refreshActiveSession();
+  }
+
+  Future<void> refreshSession({required bool accountChanged}) async {
+    for (final frame in _frames) {
+      frame
+        ..refreshPending = true
+        ..accountChanged |= accountChanged;
+    }
+    if (_isActive) await _refreshActiveSession();
+  }
+
+  Future<void> _refreshActiveSession() async {
+    final frame = _active;
+    final controller = frame.controller;
+    if (!frame.refreshPending ||
+        controller == null ||
+        frame.load.progress != null) {
+      return;
+    }
+    if (frame.failure != null && !frame.accountChanged) return;
+    frame.refreshPending = false;
+    final reload =
+        frame.accountChanged ||
+        MallNavigation.refreshAfterSessionChange(frame.current);
+    frame.accountChanged = false;
+    if (frame.failure != null) {
+      await _retry();
+    } else if (reload) {
+      await controller.reload();
+    } else {
+      // Product selections and checkout forms are owned by the official page.
+      await controller.evaluateJavascript(
+        source: "window.dispatchEvent(new Event('pilimall:session'));",
+      );
     }
   }
 
   @override
   Future<void> didChangeAppLifecycleState(AppLifecycleState state) async {
+    final foreground = state == AppLifecycleState.resumed;
+    if (foreground != _foreground) {
+      _foreground = foreground;
+      _activityChanged();
+    }
     if (!Platform.isAndroid) return;
     for (final frame in _frames.toList()) {
       if (state == AppLifecycleState.paused) await frame.controller?.pause();
@@ -225,26 +364,39 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
 
   Future<bool> goBack() async {
     final frame = _active;
+    final controller = frame.controller;
     if (MediaQuery.viewInsetsOf(context).bottom > 0) {
-      await frame.controller?.evaluateJavascript(
+      await controller?.evaluateJavascript(
         source: 'document.activeElement?.blur();',
       );
-      await frame.controller?.clearFocus();
+      if (!mounted || frame != _active || frame.controller != controller) {
+        return true;
+      }
+      await controller?.clearFocus();
+      if (!mounted || frame != _active || frame.controller != controller) {
+        return true;
+      }
       FocusManager.instance.primaryFocus?.unfocus();
       await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
       return true;
     }
-    if (await frame.controller?.evaluateJavascript(
-          source: 'window.__piliMallAdapter?.dismissOverlay() ?? false;',
-        ) ==
-        true) {
+    if (controller != null) {
+      final dismissed = await controller.evaluateJavascript(
+        source: 'window.__piliMallAdapter?.dismissOverlay() ?? false;',
+      );
+      if (!_usesController(frame, controller) ||
+          frame != _active ||
+          dismissed == true) {
+        return true;
+      }
+    }
+    final canGoBack = await controller?.canGoBack();
+    if (!mounted || frame != _active || frame.controller != controller) {
       return true;
     }
-    if (!mounted || frame != _active) return true;
-    if (await frame.controller?.canGoBack() == true) {
-      final controller = frame.controller!;
+    if (controller != null && canGoBack == true) {
       final history = await controller.getCopyBackForwardList();
-      if (!mounted || frame != _active) return true;
+      if (!_usesController(frame, controller) || frame != _active) return true;
       var steps = -1;
       final entries = history?.list;
       final index = history?.currentIndex;
@@ -266,7 +418,9 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
             MallNavigation.pageKind(current) == MallPageKind.webTicket &&
             current.host == 'mall.bilibili.com' &&
             widget.initialUrl?.host == 'show.bilibili.com';
-        if (!mounted || frame != _active) return true;
+        if (!_usesController(frame, controller) || frame != _active) {
+          return true;
+        }
         final floor = frame.firstDocumentIndex ?? 0;
         // Official pages can add the same URL or their no-referrer marker
         // during startup. They do not represent a page the user can return to.
@@ -313,8 +467,11 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
       return;
     }
     if (identical(_backFrame, frame)) _backFrame = null;
+    frame.controller = null;
     setState(() => _frames.remove(frame));
+    frame.load.dispose();
     _adapt(_active);
+    if (_isActive) _refreshActiveSession();
   }
 
   void _fail(_MallFrame frame, String message, {bool rendererGone = false}) {
@@ -322,27 +479,79 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
     setState(() {
       frame
         ..failure = message
-        ..progress = 1
         ..rendererGone = rendererGone;
-      if (rendererGone) frame.controller = null;
+      if (rendererGone) {
+        frame.controller = null;
+        if (identical(_backFrame, frame)) _backFrame = null;
+      }
     });
+    frame.load.finish(painted: false);
   }
 
   Future<void> _retry() async {
     final frame = _active;
     if (frame.failure == null) return;
+    if (frame.windowId != null && !MallNavigation.isOfficial(frame.current)) {
+      _close(frame);
+      return;
+    }
     if (frame.rendererGone) {
       setState(
         () => _frames[_frames.length - 1] = _MallFrame(current: frame.current),
       );
+      frame.load.dispose();
     } else {
-      setState(() {
-        frame
-          ..failure = null
-          ..progress = 0;
-      });
-      await frame.controller!.reload();
+      final controller = frame.controller;
+      if (controller == null) return;
+      setState(() => frame.failure = null);
+      frame.load.start();
+      try {
+        if (frame.load.hasPainted) {
+          await controller.reload();
+        } else {
+          await controller.loadUrl(
+            urlRequest: URLRequest(url: WebUri.uri(frame.current)),
+          );
+        }
+      } on PlatformException catch (error) {
+        debugPrint('Mall load retry: ${error.code}');
+        if (_usesController(frame, controller)) {
+          _fail(frame, '网页加载失败，请重新加载');
+        }
+      }
     }
+  }
+
+  void _finishInterceptedLoad(_MallFrame frame) {
+    if (!frame.load.hasPainted) {
+      _fail(frame, '网页加载已中断，请重新加载');
+    } else {
+      frame.load.finish(painted: false);
+    }
+  }
+
+  bool _isMainDocumentError(_MallFrame frame, WebResourceRequest request) =>
+      request.isForMainFrame == true &&
+      (_matchesDocument(frame, request.url) ||
+          (frame.load.progress != null &&
+              request.isRedirect == true &&
+              MallNavigation.isOfficial(request.url.uriValue)));
+
+  bool _matchesDocument(_MallFrame frame, WebUri? url) {
+    if (!mounted ||
+        !_frames.contains(frame) ||
+        frame.rendererGone ||
+        url == null) {
+      return false;
+    }
+    final uri = url.uriValue;
+    if (!MallNavigation.isOfficial(uri) &&
+        !(frame.windowId != null && uri.toString() == 'about:blank')) {
+      return false;
+    }
+    final document = uri.removeFragment();
+    return document == frame.documentUri?.removeFragment() ||
+        document == frame.current.removeFragment();
   }
 
   bool _isLogin(Uri uri) =>
@@ -373,13 +582,13 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
       if (!mounted || frame != _active) return false;
       if (shortcut == 'ticket') {
         if (frame != sourceFrame) _close(frame);
-        await _ticketHelp();
+        _openPage(MallNavigation.ticketOrders);
         return false;
       }
       if (shortcut == 'receiving') {
         if (frame != sourceFrame) _close(frame);
         _openPage(
-          Uri.parse(MallTicketDestination.order.url).replace(
+          MallNavigation.ticketOrders.replace(
             queryParameters: {'noTitleBar': '1', 'hashstatus': '3'},
           ),
         );
@@ -396,21 +605,16 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
     try {
       final open = await showDialog<bool>(
         context: context,
-        builder: (context) => AlertDialog(
+        builder: (context) => WeekoDialog(
           title: const Text('打开外部链接'),
           content: Text(
             '此环节将使用外部应用打开 ${uri.host.isEmpty ? uri.scheme : uri.host}。',
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('取消'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('打开'),
-            ),
-          ],
+          actions: WeekoActionRow(
+            onCancel: () => Navigator.pop(context, false),
+            onConfirm: () => Navigator.pop(context, true),
+            confirmLabel: '打开',
+          ),
         ),
       );
       if (open == true && mounted) {
@@ -440,31 +644,32 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
         builder: (context) {
           bool launchFailed = false;
           return StatefulBuilder(
-            builder: (context, setState) => AlertDialog(
+            builder: (context, setState) => WeekoDialog(
               title: const Text('在哔哩哔哩打开电子票'),
-              content: Text(
-                '${launchFailed ? '无法打开哔哩哔哩，请确认已安装官方 App。\n\n' : ''}'
-                '在哔哩哔哩 App 打开会员购 → 会员购中心 → 我的订单，'
-                '找到对应票务订单并打开电子票。入场方式以活动须知为准。',
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('知道了'),
-                ),
-                if (Platform.isAndroid)
-                  TextButton(
-                    onPressed: () async {
-                      final opened = await const MethodChannel(
-                        'com.example.piliplus/mall',
-                      ).invokeMethod<bool>('openBilibili');
-                      if (opened == false && context.mounted) {
-                        setState(() => launchFailed = true);
-                      }
-                    },
-                    child: const Text('打开哔哩哔哩'),
+              content: WeekoCard(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    '${launchFailed ? '无法打开哔哩哔哩，请确认已安装官方 App。\n\n' : ''}'
+                    '在订单中心选择票务订单，然后打开电子票。订单未显示时，可先刷新或检查商城登录状态。若活动要求动态核销码或 NFC，请在哔哩哔哩 App 打开会员购 → 会员购中心 → 我的订单。入场方式以活动须知为准。',
                   ),
-              ],
+                ),
+              ),
+              actions: WeekoActionRow(
+                onCancel: () => Navigator.pop(context),
+                cancelLabel: '知道了',
+                confirmLabel: '打开哔哩哔哩',
+                onConfirm: Platform.isAndroid
+                    ? () async {
+                        final opened = await const MethodChannel(
+                          'com.example.piliplus/mall',
+                        ).invokeMethod<bool>('openBilibili');
+                        if (opened == false && context.mounted) {
+                          setState(() => launchFailed = true);
+                        }
+                      }
+                    : null,
+              ),
             ),
           );
         },
@@ -475,38 +680,55 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
   }
 
   Future<void> _open(MallDestination destination) async {
-    if (MallDestination.fromUri(_active.current) == destination) return;
+    final frame = _active;
+    if (MallDestination.fromUri(frame.current) == destination) return;
     final target = Uri.parse(destination.url);
-    if (MallNavigation.opensSecondary(_active.current, target)) {
+    if (MallNavigation.opensSecondary(frame.current, target)) {
       await _openPage(target);
     } else {
-      await _active.controller!.loadUrl(
+      await frame.controller?.loadUrl(
         urlRequest: URLRequest(url: WebUri.uri(target)),
       );
     }
   }
 
+  Uri _resolveNavigation(_MallFrame frame, Uri target) {
+    final normalized = MallNavigation.normalize(target);
+    final source = frame.windowId == null ? frame : _frames.first;
+    return MallNavigation.pageKind(source.current) == MallPageKind.account
+        ? MallNavigation.accountNavigation(normalized)
+        : normalized;
+  }
+
   Future<void> _openPage(Uri uri, {bool restoreParent = false}) async {
     if (_openingPage || !mounted) return;
+    final frame = _active;
+    final controller = frame.controller;
+    if (widget.depth >= MallNavigation.maxSecondaryDepth) {
+      await controller?.loadUrl(
+        urlRequest: URLRequest(url: WebUri.uri(uri)),
+      );
+      return;
+    }
     _openingPage = true;
     try {
       if (restoreParent) {
-        final frame = _active;
-        if (await frame.controller!.canGoBack()) {
-          if (!mounted || frame != _active) return;
+        if (controller == null) return;
+        final canGoBack = await controller.canGoBack();
+        if (!_usesController(frame, controller) || frame != _active) return;
+        if (canGoBack) {
           _backFrame = frame;
-          await frame.controller!.goBack();
+          await controller.goBack();
+          if (!_usesController(frame, controller) || frame != _active) return;
         } else {
-          if (mounted && frame == _active) {
-            setState(() => frame.current = uri);
-            await _adapt(frame);
-          }
+          setState(() => frame.current = uri);
+          await _adapt(frame);
           return;
         }
       }
       if (!mounted) return;
       await Get.to<void>(
-        () => MallPage(initialUrl: uri),
+        () => MallPage(initialUrl: uri, depth: widget.depth + 1),
         routeName: MallNavigation.pageKind(uri) == MallPageKind.product
             ? '/mallDetail'
             : '/mall/${MallNavigation.pageKind(uri)!.name}',
@@ -533,6 +755,7 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
     ]),
     initialSettings: InAppWebViewSettings(
       clearCache: false,
+      transparentBackground: true,
       userAgent: BrowserUa.mob,
       useHybridComposition: false,
       useShouldOverrideUrlLoading: true,
@@ -548,77 +771,125 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
         ? URLRequest(url: WebUri.uri(frame.current))
         : null,
     onWebViewCreated: (controller) {
-      controller.addJavaScriptHandler(
-        handlerName: 'piliMallScroll',
-        callback: (args) {
-          if (!mounted ||
-              frame != _active ||
-              widget.onPageScroll == null ||
-              !const {
-                'mall.bilibili.com',
-                'show.bilibili.com',
-              }.contains(frame.current.host) ||
-              args.length != 1 ||
-              args.first is! Map) {
-            return;
-          }
-          final data = args.first as Map;
-          final delta = data['delta'];
-          if (delta is! num ||
-              !delta.isFinite ||
-              data['ended'] is! bool ||
-              data['top'] is! bool) {
-            return;
-          }
-          widget.onPageScroll!(
-            delta.toDouble(),
-            data['ended'] as bool,
-            data['top'] as bool,
-          );
-        },
-      );
-      if (mounted) setState(() => frame.controller = controller);
+      controller
+        ..addJavaScriptHandler(
+          handlerName: 'piliMallPageFamily',
+          callback: (args) {
+            if (!mounted ||
+                frame != _active ||
+                !MallNavigation.isGenericLanding(frame.current)) {
+              return;
+            }
+            if (args case [final String href, final String family]
+                when Uri.tryParse(href)?.removeFragment() ==
+                    frame.current.removeFragment()) {
+              MallPageKind? kind;
+              for (final candidate in MallPageKind.values) {
+                if (MallNavigation.webFamily(candidate) == family) {
+                  kind = candidate;
+                  break;
+                }
+              }
+              if (kind == frame.landingKind) return;
+              setState(() => frame.landingKind = kind);
+              _adapt(frame);
+            }
+          },
+        )
+        ..addJavaScriptHandler(
+          handlerName: 'piliMallScroll',
+          callback: (args) {
+            if (!mounted ||
+                !_isActive ||
+                _keyboardVisible ||
+                frame != _active ||
+                widget.onPageScroll == null ||
+                !const {
+                  'mall.bilibili.com',
+                  'show.bilibili.com',
+                }.contains(frame.current.host) ||
+                args.length != 1 ||
+                args.first is! Map) {
+              return;
+            }
+            final data = args.first as Map;
+            final delta = data['delta'];
+            if (delta is! num ||
+                !delta.isFinite ||
+                data['ended'] is! bool ||
+                data['top'] is! bool) {
+              return;
+            }
+            widget.onPageScroll!(
+              delta.toDouble(),
+              data['ended'] as bool,
+              data['top'] as bool,
+            );
+          },
+        );
+      if (mounted && _frames.contains(frame) && !frame.rendererGone) {
+        setState(() => frame.controller = controller);
+      }
     },
     onProgressChanged: (_, progress) {
-      if (mounted) setState(() => frame.progress = progress / 100);
+      if (mounted && _frames.contains(frame) && !frame.rendererGone) {
+        frame.load.advance(progress);
+      }
     },
     onLoadStart: (controller, url) async {
-      if (url == null || frame.rendererGone) return;
+      if (!_usesController(frame, controller) || url == null) {
+        return;
+      }
+      frame
+        ..lastGeometry = null
+        ..lastThemeKey = null
+        ..lastShell = null;
       final uri = url.uriValue;
-      final normalized = MallNavigation.normalize(uri);
+      final normalized = _resolveNavigation(frame, uri);
       if (frame.windowId != null && _opensSecondary(frame, normalized)) {
         await controller.stopLoading();
-        if (mounted && _frames.contains(frame)) {
+        if (_usesController(frame, controller) && frame == _active) {
           _close(frame);
           _openPage(normalized);
         }
         return;
       }
+      if ((_isLogin(normalized) || !MallNavigation.isOfficial(normalized)) &&
+          !(frame.windowId != null && uri.toString() == 'about:blank')) {
+        _finishInterceptedLoad(frame);
+        await controller.stopLoading();
+        if (_usesController(frame, controller) && frame == _active) {
+          await _allow(frame, normalized);
+          if (_usesController(frame, controller) &&
+              frame == _active &&
+              _isActive) {
+            await _refreshActiveSession();
+          }
+        }
+        return;
+      }
       if (normalized != uri) {
         await controller.stopLoading();
-        if (mounted && await _allow(frame, normalized) && mounted) {
+        if (_usesController(frame, controller)) {
           await controller.loadUrl(
             urlRequest: URLRequest(url: WebUri.uri(normalized)),
           );
         }
         return;
       }
-      if ((_isLogin(uri) || !MallNavigation.isOfficial(uri)) &&
-          !(frame.windowId != null && uri.toString() == 'about:blank')) {
-        await controller.stopLoading();
-        if (mounted) await _allow(frame, uri);
-        return;
-      }
       if (mounted) {
         setState(() {
           frame
             ..current = uri
-            ..failure = null
-            ..progress = 0;
+            ..documentUri = uri
+            ..landingKind = null
+            ..failure = null;
         });
+        frame.load.start();
       }
     },
     onUpdateVisitedHistory: (controller, url, _) {
+      if (!_usesController(frame, controller)) return;
       final returning = identical(_backFrame, frame);
       if (returning && url != null) _backFrame = null;
       if (url != null &&
@@ -635,24 +906,60 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
           MallNavigation.isOfficial(url.uriValue) &&
           mounted &&
           !frame.rendererGone) {
-        setState(() => frame.current = url.uriValue);
+        if (frame.current != url.uriValue) {
+          setState(() {
+            frame
+              ..current = url.uriValue
+              ..landingKind = null;
+          });
+        }
         _adapt(frame);
       }
     },
+    onPageCommitVisible: (controller, url) async {
+      if (!_usesController(frame, controller) ||
+          !_matchesDocument(frame, url) ||
+          frame.failure != null ||
+          frame.load.hasPainted) {
+        return;
+      }
+      if (url!.uriValue.toString() == 'about:blank') return;
+      await _adapt(frame, force: true);
+      if (_usesController(frame, controller) &&
+          _matchesDocument(frame, url) &&
+          frame.failure == null) {
+        frame.load.commit();
+      }
+    },
     onLoadStop: (controller, url) async {
-      if (mounted) setState(() => frame.progress = 1);
+      if (!_usesController(frame, controller) ||
+          !_matchesDocument(frame, url) ||
+          frame.failure != null) {
+        return;
+      }
+      await _adapt(frame, force: true);
+      if (!_usesController(frame, controller) ||
+          !_matchesDocument(frame, url) ||
+          frame.failure != null) {
+        return;
+      }
+      frame.load.finish(painted: url!.uriValue.toString() != 'about:blank');
       if (frame.firstDocumentIndex == null &&
-          url != null &&
           url.uriValue == frame.current &&
           MallNavigation.isOfficial(url.uriValue)) {
         final history = await controller.getCopyBackForwardList();
-        frame.firstDocumentIndex ??= history?.currentIndex;
+        if (!_usesController(frame, controller)) return;
+        if (_matchesDocument(frame, url)) {
+          frame.firstDocumentIndex ??= history?.currentIndex;
+        }
       }
-      await _adapt(frame);
+      if (mounted && frame == _active && _isActive) {
+        await _refreshActiveSession();
+      }
       if (Platform.isAndroid &&
-          mounted &&
+          _usesController(frame, controller) &&
           identical(frame, _active) &&
-          url?.uriValue.host == 'mall.bilibili.com') {
+          url.uriValue.host == 'mall.bilibili.com') {
         final now = DateTime.now();
         final lastTrim = _lastStaticCacheTrim;
         if (lastTrim == null || now.difference(lastTrim).inMinutes >= 15) {
@@ -669,15 +976,15 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
         }
       }
     },
-    onReceivedError: (_, request, error) {
-      if (request.isForMainFrame == true &&
-          request.url.uriValue == frame.current) {
+    onReceivedError: (controller, request, error) {
+      if (_usesController(frame, controller) &&
+          _isMainDocumentError(frame, request)) {
         _fail(frame, '网页加载失败（${error.type}），请检查网络后重试');
       }
     },
-    onReceivedHttpError: (_, request, response) {
-      if (request.isForMainFrame == true &&
-          request.url.uriValue == frame.current) {
+    onReceivedHttpError: (controller, request, response) {
+      if (_usesController(frame, controller) &&
+          _isMainDocumentError(frame, request)) {
         _fail(frame, '网页服务返回 ${response.statusCode}，请稍后重试');
       }
     },
@@ -685,6 +992,9 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
         _fail(frame, '网页渲染进程已退出，请重新加载', rendererGone: true),
     shouldOverrideUrlLoading: (controller, action) async {
       if (!action.isForMainFrame) return NavigationActionPolicy.ALLOW;
+      if (!_usesController(frame, controller)) {
+        return NavigationActionPolicy.CANCEL;
+      }
       final target = action.request.url?.uriValue;
       if (target == null) {
         _fail(frame, '无法识别该网页地址');
@@ -693,14 +1003,26 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
       if (frame.windowId != null && target.toString() == 'about:blank') {
         return NavigationActionPolicy.ALLOW;
       }
-      final normalized = MallNavigation.normalize(target);
-      if (!await _allow(frame, normalized) ||
-          !mounted ||
-          !_frames.contains(frame)) {
+      final normalized = _resolveNavigation(frame, target);
+      if (_isLogin(normalized) || !MallNavigation.isOfficial(normalized)) {
+        _finishInterceptedLoad(frame);
+        if (frame == _active) {
+          await _allow(frame, normalized);
+          if (_usesController(frame, controller) &&
+              frame == _active &&
+              _isActive) {
+            await _refreshActiveSession();
+          }
+        }
         return NavigationActionPolicy.CANCEL;
       }
-      if (_opensSecondary(frame, normalized)) {
-        if (frame.windowId != null) _close(frame);
+      if ((action.request.method == null || action.request.method == 'GET') &&
+          _opensSecondary(frame, normalized)) {
+        if (frame.windowId != null) {
+          _close(frame);
+        } else {
+          _finishInterceptedLoad(frame);
+        }
         _openPage(normalized);
         return NavigationActionPolicy.CANCEL;
       }
@@ -712,17 +1034,28 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
       }
       return NavigationActionPolicy.ALLOW;
     },
-    onCreateWindow: (_, action) async {
+    onCreateWindow: (controller, action) async {
+      if (!_usesController(frame, controller) || frame != _active) return false;
       final target = action.request.url?.uriValue;
       final normalized = target == null
           ? null
-          : MallNavigation.normalize(target);
+          : _resolveNavigation(frame, target);
       if (normalized != null &&
           normalized.toString() != 'about:blank' &&
           !await _allow(frame, normalized)) {
         return false;
       }
-      if (!mounted || frame.rendererGone || frame != _active) {
+      if (!_usesController(frame, controller) || frame != _active) return false;
+      // Keep one window transport for the current native route. An additional
+      // known GET can continue in that WebView without allocating a renderer.
+      if (_frames.length > 1) {
+        if (normalized != null &&
+            MallNavigation.isOfficial(normalized) &&
+            (action.request.method == null || action.request.method == 'GET')) {
+          await controller.loadUrl(
+            urlRequest: URLRequest(url: WebUri.uri(normalized)),
+          );
+        }
         return false;
       }
       if (normalized != null &&
@@ -754,177 +1087,215 @@ class MallWebViewState extends State<MallWebView> with WidgetsBindingObserver {
     final routeKind = MallNavigation.pageKind(
       widget.initialUrl ?? frame.current,
     );
-    final currentKind = MallNavigation.pageKind(frame.current);
+    final currentKind = _pageKind(frame);
+    final shareLink = MallNavigation.shareLink(frame.current);
+    final rootPage = widget.initialUrl == null;
     final showTicketTools =
-        widget.initialUrl == null ||
+        rootPage ||
         const {
           MallPageKind.ticketActivity,
           MallPageKind.ticketDetail,
           MallPageKind.ticketMovie,
           MallPageKind.ticketCollection,
           MallPageKind.ticketOrder,
+          MallPageKind.orderDetail,
+          MallPageKind.webTicket,
+          MallPageKind.receiving,
         }.contains(routeKind);
+    final canHighlight = MallNavigation.supportsTicketHighlight(currentKind);
+    final ticketUri = frame.current.removeFragment();
     return Scaffold(
       primary: false,
       appBar: AppBar(
         primary: false,
-        leading: BackButton(onPressed: widget.onRootBack),
+        toolbarHeight: rootPage ? mallRootToolbarHeight : null,
+        leadingWidth: 60,
+        leading: Padding(
+          padding: const EdgeInsetsDirectional.only(start: 12),
+          child: Center(
+            child: MxBackIsland(onPressed: widget.onRootBack),
+          ),
+        ),
         title: Text(
-          currentKind?.label ?? routeKind?.label ?? '会员购',
+          currentKind?.label ??
+              (selected == MallDestination.home ? null : selected?.label) ??
+              '会员购',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
         actions: [
-          if (const {
-                MallPageKind.account,
-                MallPageKind.ticketOrder,
-                MallPageKind.orderDetail,
-                MallPageKind.ticketDetail,
-                MallPageKind.webTicket,
-              }.contains(currentKind) ||
-              routeKind == MallPageKind.ticketOrder)
-            IconButton(
-              tooltip: '在哔哩哔哩打开电子票',
-              onPressed: _ticketHelp,
-              icon: const Icon(Icons.confirmation_number_outlined),
-            ),
-          if (showTicketTools)
-            PopupMenuButton<MallTicketDestination>(
-              tooltip: '票务工具',
-              enabled: frame.controller != null,
-              onSelected: (destination) {
-                final target = Uri.parse(destination.url);
-                if (_opensSecondary(frame, target)) {
-                  _openPage(target);
-                } else if (MallNavigation.pageKind(target) == null ||
-                    MallNavigation.pageKind(frame.current) !=
-                        MallNavigation.pageKind(target)) {
-                  frame.controller!.loadUrl(
-                    urlRequest: URLRequest(url: WebUri.uri(target)),
-                  );
-                }
-              },
-              itemBuilder: (_) => [
-                for (final destination in MallTicketDestination.values)
-                  PopupMenuItem(
-                    value: destination,
-                    child: Text(destination.label),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 12),
+            child: Center(
+              child: MxCapsuleIsland(
+                children: [
+                  if (shareLink != null)
+                    MallLinkMenu(uri: shareLink, inIsland: true),
+                  if (showTicketTools &&
+                      currentKind != MallPageKind.ticketOrder &&
+                      currentKind != MallPageKind.webTicket)
+                    MxIslandAction(
+                      tooltip: '电子票',
+                      onPressed: () => _openPage(MallNavigation.ticketOrders),
+                      icon: const Icon(Icons.confirmation_number_outlined),
+                    ),
+                  if (_isActive &&
+                      frame.failure == null &&
+                      (Theme.of(context).platform == .android ||
+                          Theme.of(context).platform == .iOS) &&
+                      canHighlight)
+                    MallTicketBrightnessButton(
+                      key: ValueKey((frame, ticketUri)),
+                      inIsland: true,
+                      onHighlight: (enabled) {
+                        final next = enabled ? ticketUri : null;
+                        if (frame.highlightedTicket == next) return;
+                        frame.highlightedTicket = next;
+                        if (mounted) _adapt(frame);
+                      },
+                    ),
+                  if (showTicketTools)
+                    Builder(
+                      builder: (btnContext) => MxIslandAction(
+                        tooltip: '票务工具',
+                        onPressed: frame.controller == null
+                            ? null
+                            : () {
+                                showMxPopoverMenu<MallTicketDestination?>(
+                                  context: btnContext,
+                                  anchor: mxAnchorFromContext(btnContext),
+                                  minWidth: 184,
+                                  maxWidth: 240,
+                                  items: [
+                                    for (final destination
+                                        in MallTicketDestination.values)
+                                      if (destination !=
+                                          MallTicketDestination
+                                              .electronicTicket)
+                                        MxMenuOption<MallTicketDestination?>(
+                                          value: destination,
+                                          label: destination.label,
+                                        ),
+                                    if (canHighlight)
+                                      MxMenuOption<MallTicketDestination?>(
+                                        value: null,
+                                        label: '在哔哩哔哩打开电子票',
+                                        onTap: _ticketHelp,
+                                      ),
+                                  ],
+                                ).then((destination) {
+                                  if (destination == null) return;
+                                  final target = Uri.parse(destination.url);
+                                  if (_opensSecondary(frame, target)) {
+                                    _openPage(target);
+                                  } else if (MallNavigation.pageKind(target) ==
+                                          null ||
+                                      MallNavigation.pageKind(frame.current) !=
+                                          MallNavigation.pageKind(target)) {
+                                    frame.controller?.loadUrl(
+                                      urlRequest: URLRequest(
+                                        url: WebUri.uri(target),
+                                      ),
+                                    );
+                                  }
+                                });
+                              },
+                        icon: const Icon(Icons.more_vert_outlined),
+                      ),
+                    ),
+                  MxIslandAction(
+                    tooltip: '刷新商城',
+                    onPressed: frame.failure != null
+                        ? _retry
+                        : frame.controller?.reload,
+                    icon: const Icon(Icons.refresh),
                   ),
-              ],
+                ],
+              ),
             ),
-          IconButton(
-            tooltip: '刷新商城',
-            onPressed: frame.controller == null
-                ? null
-                : () => frame.controller!.reload(),
-            icon: const Icon(Icons.refresh),
           ),
         ],
-        bottom: widget.initialUrl != null
-            ? PreferredSize(
-                preferredSize: const Size.fromHeight(2),
-                child: SizedBox(
-                  height: 2,
-                  child: frame.progress < 1
-                      ? LinearProgressIndicator(
-                          value: frame.progress,
-                          minHeight: 2,
-                        )
-                      : null,
-                ),
-              )
-            : PreferredSize(
-                preferredSize: const Size.fromHeight(
-                  kMinInteractiveDimension + 2,
-                ),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        for (final destination in MallDestination.values)
-                          Expanded(
-                            child: Semantics(
-                              selected: selected == destination,
-                              child: TextButton(
-                                onPressed: frame.controller == null
-                                    ? null
-                                    : () => _open(destination),
-                                style: TextButton.styleFrom(
-                                  minimumSize: const Size(
-                                    0,
-                                    kMinInteractiveDimension,
-                                  ),
-                                  foregroundColor: selected == destination
-                                      ? scheme.onSecondaryContainer
-                                      : scheme.onSurfaceVariant,
-                                  backgroundColor: selected == destination
-                                      ? scheme.secondaryContainer
-                                      : Colors.transparent,
-                                  shape: const RoundedRectangleBorder(
-                                    borderRadius: Style.mdRadius,
-                                  ),
-                                ),
-                                child: Text(destination.label),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    SizedBox(
-                      height: 2,
-                      child: frame.progress < 1
-                          ? LinearProgressIndicator(
-                              value: frame.progress,
-                              minHeight: 2,
-                            )
-                          : null,
-                    ),
-                  ],
-                ),
-              ),
+        bottom: MallToolbarBottom(
+          rootPage: rootPage,
+          selected: selected,
+          onSelected: frame.controller == null ? null : _open,
+          load: frame.load,
+        ),
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
           if (_viewportWidth != constraints.maxWidth) {
             _viewportWidth = constraints.maxWidth;
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) _adapt(_active);
-            });
+            _updateGeometry();
           }
-          return Stack(
-            children: [
-              IndexedStack(
-                index: _frames.length - 1,
-                children: [
-                  for (final frame in _frames)
-                    frame.rendererGone
-                        ? const SizedBox.expand()
-                        : _webView(frame),
-                ],
-              ),
-              if (frame.failure != null)
-                Positioned.fill(
-                  child: ColoredBox(
-                    color: scheme.surface,
-                    child: Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.cloud_off_outlined),
-                            const SizedBox(height: 12),
-                            Text(frame.failure!, textAlign: TextAlign.center),
-                            const SizedBox(height: 12),
-                            FilledButton(
-                              onPressed: _retry,
-                              child: const Text('重新加载'),
+          return ColoredBox(
+            color: currentKind == MallPageKind.webTicket
+                ? Colors.white
+                : Theme.of(context).scaffoldBackgroundColor,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                IndexedStack(
+                  index: _frames.length - 1,
+                  children: [
+                    for (final frame in _frames)
+                      frame.rendererGone
+                          ? const SizedBox.expand()
+                          : _webView(frame),
+                  ],
+                ),
+                if (frame.failure == null)
+                  Positioned.fill(
+                    child: ListenableBuilder(
+                      listenable: frame.load,
+                      child: MallLoadingSurface(
+                        kind: currentKind,
+                        home: rootPage && selected == MallDestination.home,
+                      ),
+                      builder: (context, skeleton) {
+                        final painted = frame.load.hasPainted;
+                        return IgnorePointer(
+                          ignoring: painted,
+                          child: AbsorbPointer(
+                            child: AnimatedSwitcher(
+                              duration: MediaQuery.disableAnimationsOf(context)
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 140),
+                              child: painted
+                                  ? const SizedBox.shrink()
+                                  : skeleton,
                             ),
-                          ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                if (frame.failure != null)
+                  Positioned.fill(
+                    child: ColoredBox(
+                      color: scheme.surface,
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.cloud_off_outlined),
+                              const SizedBox(height: 12),
+                              Text(frame.failure!, textAlign: TextAlign.center),
+                              const SizedBox(height: 12),
+                              FilledButton(
+                                onPressed: _retry,
+                                child: const Text('重新加载'),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           );
         },
       ),

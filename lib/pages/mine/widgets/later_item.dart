@@ -1,10 +1,11 @@
-import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/models_new/later/list.dart';
+import 'package:PiliPlus/mx/mine/collection_cover.dart';
 import 'package:PiliPlus/pages/later/widgets/video_card_h_later.dart'
     show onPushLater;
+import 'package:PiliPlus/utils/utils.dart';
 import 'package:material_ui/material_ui.dart';
 
-class MineLaterItem extends StatelessWidget {
+class MineLaterItem extends StatefulWidget {
   const MineLaterItem({
     super.key,
     required this.item,
@@ -15,9 +16,35 @@ class MineLaterItem extends StatelessWidget {
   final VoidCallback onPop;
 
   @override
+  State<MineLaterItem> createState() => _MineLaterItemState();
+}
+
+class _MineLaterItemState extends State<MineLaterItem> {
+  late final _cover = CollectionCoverAnchor(Utils.makeHeroTag(widget.item.aid));
+  bool _opening = false;
+
+  Future<void> _open() async {
+    if (_opening) return;
+    _opening = true;
+    final item = widget.item;
+    try {
+      await onPushLater(
+        item,
+        coverTransition: item.cid == null
+            ? null
+            : _cover.videoMotion(context, item.pic, item.dimension),
+      );
+      if (mounted) widget.onPop();
+    } finally {
+      _opening = false;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final item = widget.item;
     return GestureDetector(
-      onTap: () => onPushLater(item).whenComplete(onPop),
+      onTap: _open,
       behavior: .opaque,
       child: Column(
         crossAxisAlignment: .start,
@@ -25,8 +52,9 @@ class MineLaterItem extends StatelessWidget {
           Stack(
             clipBehavior: .none,
             children: [
-              NetworkImgLayer(
-                src: item.pic,
+              _cover.thumbnail(
+                context,
+                url: item.pic,
                 width: 180,
                 height: 110,
               ),

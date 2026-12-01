@@ -1,6 +1,11 @@
+import 'dart:typed_data';
+
 import 'package:PiliPlus/models/common/video/cdn_type.dart';
+import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/video_utils.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hive_ce/hive.dart';
 
 void main() {
   const cosov =
@@ -11,8 +16,15 @@ void main() {
       '?os=akam&upsig=akamai-signature&hdnts=exp%3D123~hmac%3Dabc&x=one%2btwo';
   const mcdn = 'https://example.mcdn.bilivideo.cn:4483/v1/resource/video.m4s';
 
+  setUpAll(() async {
+    GStorage.setting = await Hive.openBox('setting', bytes: Uint8List(0));
+    await GStorage.setting.put(
+      SettingBoxKey.CDNService,
+      CDNService.akamai.name,
+    );
+  });
+  tearDownAll(Hive.close);
   setUp(() {
-    VideoUtils.cdnService = CDNService.akamai;
     VideoUtils.disableAudioCDN = false;
   });
 

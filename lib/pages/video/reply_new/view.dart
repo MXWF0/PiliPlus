@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' show max;
 
+import 'package:PiliPlus/common/widgets/advanced_materials.dart';
 import 'package:PiliPlus/common/widgets/button/toolbar_icon_button.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
-import 'package:PiliPlus/common/widgets/g2_shape_border.dart';
 import 'package:PiliPlus/common/widgets/flutter/text_field/controller.dart'
     show RichTextType, RichTextEditingDeltaReplacement;
 import 'package:PiliPlus/common/widgets/flutter/text_field/text_field.dart';
@@ -17,6 +17,7 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/video.dart';
 import 'package:PiliPlus/models/dynamics/result.dart' show FilePicModel;
 import 'package:PiliPlus/models_new/dynamic/dyn_mention/item.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/pages/common/publish/common_rich_text_pub_page.dart';
 import 'package:PiliPlus/pages/dynamics_mention/controller.dart';
 import 'package:PiliPlus/pages/emote/controller.dart';
@@ -93,27 +94,32 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
         alignment: Alignment.bottomCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
-          child: SurfaceMaterial(
-            kind: SurfaceMaterialKind.bottomSheet,
-            material: Material(
-              shape: const G2ShapeBorder(radius: 24, topOnly: true),
-              clipBehavior: Clip.antiAlias,
-              color: theme.colorScheme.surface,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ...buildInputView(),
-                  buildImagePreview(),
-                  Flexible(child: buildPanelContainer(Colors.transparent)),
-                ],
-              ),
+          child: WeekoSheetSurface(
+            expand: false,
+            showHandle: false,
+            margin: EdgeInsets.zero,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ...buildInputView(),
+                buildImagePreview(),
+                Flexible(child: buildPanelContainer(Colors.transparent)),
+              ],
             ),
           ),
         ),
       ),
     );
-    return darkVideoPage ? Theme(data: theme, child: child) : child;
+    return darkVideoPage
+        ? Theme(
+            data: AdvancedMaterials.playerTheme(
+              theme,
+              enabled: AdvancedMaterials.isEnabled(context),
+            ),
+            child: child,
+          )
+        : child;
   }
 
   @override
@@ -144,26 +150,31 @@ class _ReplyPageState extends CommonRichTextPubPageState<ReplyPage> {
     return [
       Padding(
         padding: const .only(top: 12, right: 15, left: 15, bottom: 10),
-        child: RichTextField(
-          key: key,
-          controller: editController,
-          minLines: 4,
-          maxLines: 8,
-          autofocus: false,
-          onChanged: onChanged,
-          onSubmitted: onSubmitted,
-          focusNode: focusNode,
-          decoration: InputDecoration(
-            hintText: widget.hint ?? "输入回复内容",
-            border: InputBorder.none,
-            hintStyle: const TextStyle(fontSize: 14),
+        child: WeekoCard(
+          radius: WeekoStyle.smallCardRadius,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: RichTextField(
+              key: key,
+              controller: editController,
+              minLines: 4,
+              maxLines: 8,
+              autofocus: false,
+              onChanged: onChanged,
+              onSubmitted: onSubmitted,
+              focusNode: focusNode,
+              decoration: InputDecoration(
+                hintText: widget.hint ?? "输入回复内容",
+                border: InputBorder.none,
+                hintStyle: TextStyle(
+                  fontSize: 14,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              style: theme.textTheme.bodyLarge,
+            ),
           ),
-          style: theme.textTheme.bodyLarge,
         ),
-      ),
-      Divider(
-        height: 1,
-        color: theme.dividerColor.withValues(alpha: 0.1),
       ),
       Container(
         height: 52,

@@ -2,6 +2,7 @@ import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/common/widgets/reorder_mixin.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/models/common/enum_with_label.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -18,6 +19,7 @@ class _BarSetPageState extends State<BarSetPage> with ReorderMixin {
   late final String key;
   late final String title;
   late final List<Pair<EnumWithLabel, bool>> list;
+  late final bool requireAll;
   late EdgeInsets padding;
 
   @override
@@ -26,8 +28,15 @@ class _BarSetPageState extends State<BarSetPage> with ReorderMixin {
     final Map<String, dynamic> args = Get.arguments;
     key = args['key'];
     title = args['title'];
-    final List? cache = GStorage.setting.get(key);
-    list = (args['defaultBars'] as List<EnumWithLabel>)
+    requireAll = args['requireAll'] == true;
+    final bars = args['defaultBars'] as List<EnumWithLabel>;
+    final stored = GStorage.setting.get(key);
+    final cache =
+        stored is List &&
+            (!requireAll || bars.every((bar) => stored.contains(bar.index)))
+        ? stored
+        : null;
+    list = bars
         .map((e) => Pair(first: e, second: cache?.contains(e.index) ?? true))
         .toList();
     if (cache != null && cache.isNotEmpty) {
@@ -47,18 +56,23 @@ class _BarSetPageState extends State<BarSetPage> with ReorderMixin {
     padding = .only(top: 10, right: viewPad.right + 34, bottom: viewPad.bottom);
   }
 
-  void saveEdit() {
-    GStorage.setting.put(
+  Future<void> saveEdit() async {
+    if (!list.any((entry) => entry.second)) {
+      SmartDialog.showToast('至少保留一个标签页');
+      return;
+    }
+    await GStorage.putSetting(
       key,
       list.where((e) => e.second).map((e) => e.first.index).toList(),
     );
-    SmartDialog.showToast('保存成功，下次启动时生效');
+    SmartDialog.showToast('已保存');
   }
 
-  void onReset() {
-    Get.back();
-    GStorage.setting.delete(key);
-    SmartDialog.showToast('重置成功，下次启动时生效');
+  Future<void> onReset() async {
+    await GStorage.setting.delete(key);
+    MxConfigBus.instance.notifyKey(key);
+    if (mounted) Get.back();
+    SmartDialog.showToast('已重置');
   }
 
   void onReorderItem(int oldIndex, int newIndex) {
@@ -89,16 +103,22 @@ class _BarSetPageState extends State<BarSetPage> with ReorderMixin {
         ),
         children: list
             .map(
-              (e) => CheckboxListTile(
-                key: ValueKey(e.hashCode),
-                value: e.second,
-                onChanged: (bool? value) {
-                  e.second = value!;
-                  setState(() {});
-                },
-                title: Text(e.first.label),
-                secondary: const Icon(Icons.drag_indicator_rounded),
-              ),
+              (e) => requireAll
+                  ? ListTile(
+                      key: ValueKey(e.hashCode),
+                      title: Text(e.first.label),
+                      leading: const Icon(Icons.drag_indicator_rounded),
+                    )
+                  : CheckboxListTile(
+                      key: ValueKey(e.hashCode),
+                      value: e.second,
+                      onChanged: (bool? value) {
+                        e.second = value!;
+                        setState(() {});
+                      },
+                      title: Text(e.first.label),
+                      secondary: const Icon(Icons.drag_indicator_rounded),
+                    ),
             )
             .toList(),
       ),

@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/search/video_search_type.dart';
 import 'package:PiliPlus/models/search/result.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
 import 'package:PiliPlus/pages/search_panel/controller.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
@@ -89,6 +90,8 @@ class SearchVideoController
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
       constraints: BoxConstraints(
         maxWidth: min(640, MediaQuery.shortestSideOf(context)),
       ),
@@ -155,131 +158,164 @@ class SearchVideoController
             );
           }
 
-          return SingleChildScrollView(
-            padding: EdgeInsets.only(
-              top: 20,
-              left: 16,
-              right: 16,
-              bottom: 100 + MediaQuery.viewPaddingOf(context).bottom,
-            ),
+          return WeekoSheetSurface(
+            expand: false,
             child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: .min,
               children: [
-                const SizedBox(height: 10),
-                const Text('发布时间', style: TextStyle(fontSize: 16)),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: VideoPubTimeType.values.map(
-                    (e) {
-                      final isCurr = e == pubTimeType;
-                      return SearchText(
-                        text: e.label,
-                        onTap: (text) {
-                          pubTimeType = e;
-                          DateTime now = DateTime.now();
-                          if (e == VideoPubTimeType.all) {
-                            pubBegin = null;
-                            pubEnd = null;
-                          } else {
-                            pubBegin =
-                                DateTime(
-                                  now.year,
-                                  now.month,
-                                  now.day -
-                                      (e == VideoPubTimeType.day
-                                          ? 0
-                                          : e == VideoPubTimeType.week
-                                          ? 6
-                                          : 179),
-                                  0,
-                                  0,
-                                  0,
-                                ).millisecondsSinceEpoch ~/
-                                1000;
-                            pubEnd =
-                                DateTime(
-                                  now.year,
-                                  now.month,
-                                  now.day,
-                                  23,
-                                  59,
-                                  59,
-                                ).millisecondsSinceEpoch ~/
-                                1000;
-                          }
-                          onSortSearch();
-                        },
-                        bgColor: isCurr
-                            ? theme.colorScheme.secondaryContainer
-                            : null,
-                        textColor: isCurr
-                            ? theme.colorScheme.onSecondaryContainer
-                            : null,
-                      );
-                    },
-                  ).toList(),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  spacing: 8,
-                  children: [
-                    Expanded(child: dateWidget()),
-                    const Text('至', style: TextStyle(fontSize: 13)),
-                    Expanded(child: dateWidget(false)),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                const Text('内容时长', style: TextStyle(fontSize: 16)),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: VideoDurationType.values.map(
-                    (e) {
-                      final isCurr = e == videoDurationType;
-                      return SearchText(
-                        text: e.label,
-                        onTap: (_) {
-                          videoDurationType = e;
-                          onSortSearch(label: e.label);
-                        },
-                        bgColor: isCurr
-                            ? theme.colorScheme.secondaryContainer
-                            : null,
-                        textColor: isCurr
-                            ? theme.colorScheme.onSecondaryContainer
-                            : null,
-                      );
-                    },
-                  ).toList(),
-                ),
-                const SizedBox(height: 20),
-                const Text('内容分区', style: TextStyle(fontSize: 16)),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: VideoZoneType.values.map(
-                    (e) {
-                      final isCurr = e == videoZoneType;
-                      return SearchText(
-                        text: e.label,
-                        onTap: (_) {
-                          videoZoneType = e;
-                          onSortSearch(label: e.label);
-                        },
-                        bgColor: isCurr
-                            ? theme.colorScheme.secondaryContainer
-                            : null,
-                        textColor: isCurr
-                            ? theme.colorScheme.onSecondaryContainer
-                            : null,
-                      );
-                    },
-                  ).toList(),
+                const WeekoSheetHeader(title: '筛选'),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(
+                      WeekoStyle.pageInset,
+                      4,
+                      WeekoStyle.pageInset,
+                      20,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 16,
+                      children: [
+                        WeekoSection(
+                          title: '发布时间',
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: VideoPubTimeType.values.map(
+                                    (e) {
+                                      final isCurr = e == pubTimeType;
+                                      return SearchText(
+                                        text: e.label,
+                                        onTap: (text) {
+                                          pubTimeType = e;
+                                          DateTime now = DateTime.now();
+                                          if (e == VideoPubTimeType.all) {
+                                            pubBegin = null;
+                                            pubEnd = null;
+                                          } else {
+                                            pubBegin =
+                                                DateTime(
+                                                  now.year,
+                                                  now.month,
+                                                  now.day -
+                                                      (e == VideoPubTimeType.day
+                                                          ? 0
+                                                          : e ==
+                                                                VideoPubTimeType
+                                                                    .week
+                                                          ? 6
+                                                          : 179),
+                                                  0,
+                                                  0,
+                                                  0,
+                                                ).millisecondsSinceEpoch ~/
+                                                1000;
+                                            pubEnd =
+                                                DateTime(
+                                                  now.year,
+                                                  now.month,
+                                                  now.day,
+                                                  23,
+                                                  59,
+                                                  59,
+                                                ).millisecondsSinceEpoch ~/
+                                                1000;
+                                          }
+                                          onSortSearch();
+                                        },
+                                        bgColor: isCurr
+                                            ? theme.colorScheme.secondaryContainer
+                                            : null,
+                                        textColor: isCurr
+                                            ? theme
+                                                  .colorScheme
+                                                  .onSecondaryContainer
+                                            : null,
+                                      );
+                                    },
+                                  ).toList(),
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  spacing: 8,
+                                  children: [
+                                    Expanded(child: dateWidget()),
+                                    const Text(
+                                      '至',
+                                      style: TextStyle(fontSize: 13),
+                                    ),
+                                    Expanded(child: dateWidget(false)),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        WeekoSection(
+                          title: '内容时长',
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: VideoDurationType.values.map(
+                                (e) {
+                                  final isCurr = e == videoDurationType;
+                                  return SearchText(
+                                    text: e.label,
+                                    onTap: (_) {
+                                      videoDurationType = e;
+                                      onSortSearch(label: e.label);
+                                    },
+                                    bgColor: isCurr
+                                        ? theme.colorScheme.secondaryContainer
+                                        : null,
+                                    textColor: isCurr
+                                        ? theme.colorScheme.onSecondaryContainer
+                                        : null,
+                                  );
+                                },
+                              ).toList(),
+                            ),
+                          ),
+                        ),
+                        WeekoSection(
+                          title: '内容分区',
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: VideoZoneType.values.map(
+                                (e) {
+                                  final isCurr = e == videoZoneType;
+                                  return SearchText(
+                                    text: e.label,
+                                    onTap: (_) {
+                                      videoZoneType = e;
+                                      onSortSearch(label: e.label);
+                                    },
+                                    bgColor: isCurr
+                                        ? theme.colorScheme.secondaryContainer
+                                        : null,
+                                    textColor: isCurr
+                                        ? theme.colorScheme.onSecondaryContainer
+                                        : null,
+                                  );
+                                },
+                              ).toList(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ],
             ),

@@ -5,6 +5,8 @@ import 'package:PiliPlus/common/widgets/custom_height_widget.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/scroll_under_toolbar.dart';
 import 'package:PiliPlus/models/common/home_tab_type.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
+import 'package:PiliPlus/mx/design/mx_floating_island.dart';
 import 'package:PiliPlus/pages/common/common_page.dart';
 import 'package:PiliPlus/pages/home/controller.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
@@ -31,6 +33,7 @@ class _HomePageState extends CommonPageState<HomePage>
   late ColorScheme _colorScheme;
   final _homeController = Get.putOrFind(HomeController.new);
   final _mainController = Get.find<MainController>();
+  final _searchCapsuleKey = GlobalKey();
   final _searchIconKey = GlobalKey();
   final _searchPromptKey = GlobalKey();
 
@@ -41,12 +44,25 @@ class _HomePageState extends CommonPageState<HomePage>
   bool get restoreBarsOnTickerResume => false;
 
   late int _activeTab;
+  final _navigation = MxConfigBus.instance.revision(.navigation);
 
   @override
   void initState() {
     super.initState();
     _activeTab = _homeController.tabController.index;
     _homeController.tabController.addListener(_restoreBarsOnTabChange);
+    _navigation.addListener(_updateNavigation);
+  }
+
+  void _updateNavigation() {
+    final before = _homeController.tabController;
+    _homeController.updateNavigation();
+    final after = _homeController.tabController;
+    if (!identical(before, after)) {
+      _activeTab = after.index;
+      after.addListener(_restoreBarsOnTabChange);
+    }
+    setState(() {});
   }
 
   void _restoreBarsOnTabChange() {
@@ -58,6 +74,7 @@ class _HomePageState extends CommonPageState<HomePage>
 
   @override
   void dispose() {
+    _navigation.removeListener(_updateNavigation);
     _homeController.tabController.removeListener(_restoreBarsOnTabChange);
     super.dispose();
   }
@@ -77,7 +94,7 @@ class _HomePageState extends CommonPageState<HomePage>
     Widget tabBar;
     if (_homeController.tabs.length > 1) {
       tabBar = Padding(
-        padding: const EdgeInsets.only(top: 4),
+        padding: const EdgeInsets.only(bottom: 4),
         child: SizedBox(
           height: 42,
           width: double.infinity,
@@ -89,6 +106,13 @@ class _HomePageState extends CommonPageState<HomePage>
             dividerHeight: 0,
             splashBorderRadius: Style.mdRadius,
             tabAlignment: TabAlignment.center,
+            unselectedLabelColor: _colorScheme.brightness == Brightness.light
+                ? const Color(0xff606060)
+                : const Color(0xffbcbcbc),
+            labelStyle: Theme.of(context).textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+            unselectedLabelStyle: Theme.of(context).textTheme.titleSmall,
             onTap: (_) {
               feedBack();
               if (!_homeController.tabController.indexIsChanging) {
@@ -116,27 +140,21 @@ class _HomePageState extends CommonPageState<HomePage>
         if (tab == HomeTabType.rcmd) index: Style.cardSpace,
     };
     final tabExtent = tabs.length > 1 ? 46.0 : 6.0;
-    final tint = AdvancedMaterials.tint(_colorScheme);
-    final dark = _colorScheme.brightness == Brightness.dark;
+    final topPadding = MediaQuery.paddingOf(context).top;
     Widget layout(double barHeight, Widget? bar) => onBuild(
       ScrollUnderToolbar(
-        extent: barHeight + tabExtent,
+        key: ValueKey(_homeController.tabController),
+        extent: topPadding + barHeight + tabExtent,
         controller: _homeController.tabController,
         pages: pages,
         underlaps: underlaps,
         leadingSpaces: leadingSpaces,
-        backdropGradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          stops: [0, 0.55, 1],
-          colors: [
-            _colorScheme.surface,
-            tint.withValues(alpha: dark ? .77 : .82),
-            tint.withValues(alpha: dark ? .56 : .62),
-          ],
-        ),
-        toolbar: Column(
-          children: [?bar, tabBar],
+        keepBackdropAtTop: true,
+        toolbar: Padding(
+          padding: EdgeInsets.only(top: topPadding),
+          child: Column(
+            children: [?bar, tabBar],
+          ),
         ),
       ),
     );
@@ -152,9 +170,9 @@ class _HomePageState extends CommonPageState<HomePage>
       children: [
         searchBar(),
         const SizedBox(width: 8),
-        msgBadge(_mainController),
+        msgBadge(_mainController, homeToolbar: true),
         userAvatar(
-          touchSize: 48,
+          homeToolbar: true,
           colorScheme: _colorScheme,
           mainController: _mainController,
           onTap: () {
@@ -169,121 +187,96 @@ class _HomePageState extends CommonPageState<HomePage>
         ),
       ],
     );
+    final content = SizedBox(
+      height: Style.topBarHeight,
+      child: Padding(padding: padding, child: child),
+    );
+    Widget slide(double offset, {required bool animate}) {
+      return TweenAnimationBuilder<double>(
+        tween: Tween(begin: offset, end: offset),
+        duration: animate && !MediaQuery.disableAnimationsOf(context)
+            ? ScrollVisibility.duration
+            : Duration.zero,
+        curve: ScrollVisibility.curve,
+        child: RepaintBoundary(child: content),
+        builder: (context, offset, child) {
+          final height = Style.topBarHeight - offset;
+          return layout(
+            height,
+            IgnorePointer(
+              ignoring: offset > 0,
+              child: ExcludeSemantics(
+                excluding: offset > 0,
+                child: ClipRect(
+                  child: CustomHeightWidget(
+                    offset: Offset(0, -offset),
+                    height: height,
+                    child: child!,
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    }
+
     if (_homeController.hideTopBar) {
       if (_mainController.barOffset case final barOffset?) {
         return Obx(
-          () {
-            final offset = barOffset.value;
-            final height = Style.topBarHeight - offset;
-            return layout(
-              height,
-              IgnorePointer(
-                ignoring: offset > 0,
-                child: ExcludeSemantics(
-                  excluding: offset > 0,
-                  child: ClipRect(
-                    child: CustomHeightWidget(
-                      offset: Offset(0, -offset),
-                      height: height,
-                      child: Padding(padding: padding, child: child),
-                    ),
-                  ),
-                ),
-              ),
-            );
-          },
+          () => slide(
+            barOffset.value,
+            animate: _mainController.bottomBarSettling.value,
+          ),
         );
       }
       if (_homeController.showTopBar case final showTopBar?) {
-        return Obx(() {
-          final showSearchBar = showTopBar.value;
-          return TweenAnimationBuilder<double>(
-            tween: Tween(end: showSearchBar ? 1.0 : 0.0),
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : ScrollVisibility.duration,
-            curve: ScrollVisibility.curve,
-            child: Padding(padding: padding, child: child),
-            builder: (context, progress, child) {
-              final height = progress * Style.topBarHeight;
-              return layout(
-                height,
-                IgnorePointer(
-                  ignoring: !showSearchBar,
-                  child: ExcludeSemantics(
-                    excluding: !showSearchBar,
-                    child: Opacity(
-                      opacity: progress,
-                      child: SizedBox(height: height, child: child),
-                    ),
-                  ),
-                ),
-              );
-            },
-          );
-        });
+        return Obx(
+          () => slide(showTopBar.value ? 0 : Style.topBarHeight, animate: true),
+        );
       }
     }
-    return layout(
-      Style.topBarHeight,
-      SizedBox(
-        height: Style.topBarHeight,
-        child: Padding(padding: padding, child: child),
-      ),
-    );
+    return layout(Style.topBarHeight, content);
   }
 
   Widget searchBar() {
-    const borderRadius = BorderRadius.all(Radius.circular(22));
-    final color = Color.alphaBlend(
-      _colorScheme.onSecondaryContainer.withValues(alpha: 0.10),
-      _colorScheme.surface,
-    );
+    final foreground = _HomeToolbarControl.foreground(_colorScheme);
     return Expanded(
-      child: SizedBox(
-        height: 44,
-        child: Material(
-          borderRadius: borderRadius,
-          color: color,
-          child: Builder(
-            builder: (sourceContext) => InkWell(
-              borderRadius: borderRadius,
-              splashColor: _colorScheme.primaryContainer.withValues(
-                alpha: 0.3,
-              ),
-              onTap: () => _openSearch(sourceContext, borderRadius, color),
-              child: Row(
-                children: [
-                  const SizedBox(width: 14),
-                  Icon(
-                    Icons.search_outlined,
-                    key: _searchIconKey,
-                    color: _colorScheme.onSecondaryContainer,
-                    semanticLabel: '搜索',
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      '搜索视频、UP主',
-                      key: _searchPromptKey,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: _colorScheme.onSurfaceVariant),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                ],
+      child: _HomeToolbarControl(
+        visualKey: _searchCapsuleKey,
+        onTap: _openSearch,
+        child: Row(
+          children: [
+            const SizedBox(width: 13),
+            Icon(
+              MdiIcons.magnify,
+              key: _searchIconKey,
+              size: 18,
+              color: foreground,
+              semanticLabel: '搜索',
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Text(
+                '搜索视频、UP主',
+                key: _searchPromptKey,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: foreground),
               ),
             ),
-          ),
+            const SizedBox(width: 12),
+          ],
         ),
       ),
     );
   }
 
-  void _openSearch(BuildContext source, BorderRadius radius, Color color) {
-    if (ModalRoute.of(source)?.isCurrent != true) return;
+  void _openSearch() {
+    if (ModalRoute.of(context)?.isCurrent != true) return;
     SearchExpansion? expansion;
+    final source = _searchCapsuleKey.currentContext!;
+    final material = source.widget as Material;
     final bar = source.findRenderObject();
     final immediate =
         MediaQuery.disableAnimationsOf(source) ||
@@ -313,12 +306,17 @@ class _HomePageState extends CommonPageState<HomePage>
             rect.right <= viewport.right &&
             rect.bottom <= viewport.bottom) {
           expansion = SearchExpansion(
-            source: radius.toRRect(rect),
+            source: BorderRadius.circular(rect.height / 2).toRRect(rect),
             viewport: overlay.size,
-            color: Color.alphaBlend(color, Theme.of(source).canvasColor),
+            color: Color.alphaBlend(
+              material.color!,
+              Theme.of(source).canvasColor,
+            ),
             icon:
                 icon.localToGlobal(Offset.zero, ancestor: overlay) & icon.size,
-            iconColor: _colorScheme.onSecondaryContainer,
+            iconColor: _HomeToolbarControl.foreground(_colorScheme),
+            iconData: MdiIcons.magnify,
+            sourceBorder: (material.shape! as StadiumBorder).side,
             prompt: (
               span: prompt.text,
               baseline: prompt.localToGlobal(
@@ -348,80 +346,139 @@ class _HomePageState extends CommonPageState<HomePage>
   }
 }
 
+class _HomeToolbarControl extends StatelessWidget {
+  const _HomeToolbarControl({
+    required this.child,
+    required this.onTap,
+    this.circular = false,
+    this.borderWidth = 1,
+    this.visualKey,
+    this.tooltip,
+  });
+
+  static const diameter = 40.0;
+  static const touchSize = 48.0;
+
+  static Color foreground(ColorScheme scheme) =>
+      scheme.brightness == Brightness.light
+      ? const Color(0xff686868)
+      : const Color(0xffbcbcbc);
+
+  final Widget child;
+  final VoidCallback onTap;
+  final bool circular;
+  final double borderWidth;
+  final Key? visualKey;
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = ColorScheme.of(context);
+    final light = scheme.brightness == Brightness.light;
+    final glass = AdvancedMaterials.isEnabled(context);
+    final fill = glass
+        ? (light
+                  ? Color.lerp(
+                      Colors.white,
+                      AdvancedMaterials.tint(scheme),
+                      .06,
+                    )!
+                  : AdvancedMaterials.tint(scheme))
+              .withValues(
+                alpha: AdvancedMaterials.resolveOpacity(
+                  light ? .22 : .18,
+                  brightness: scheme.brightness,
+                ),
+              )
+        : scheme.surfaceContainerHighest;
+    final edge = BorderSide(
+      color: glass
+          ? Colors.white.withValues(alpha: light ? 1 : .28)
+          : Colors.transparent,
+      width: borderWidth,
+    );
+    final shape = circular
+        ? CircleBorder(side: edge)
+        : StadiumBorder(side: edge);
+    const inset = (touchSize - diameter) / 2;
+
+    final button = SizedBox(
+      width: circular ? touchSize : null,
+      height: touchSize,
+      child: Material(
+        type: .transparency,
+        child: InkWell(
+          customBorder: shape,
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              vertical: inset,
+              horizontal: circular ? inset : 0,
+            ),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(diameter / 2),
+                boxShadow: glass
+                    ? [
+                        BoxShadow(
+                          color: Colors.black.withValues(
+                            alpha: light ? .07 : .22,
+                          ),
+                          blurRadius: 12,
+                          offset: const Offset(0, 2),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: Material(
+                key: visualKey,
+                color: fill,
+                surfaceTintColor: Colors.transparent,
+                shape: shape,
+                child: Center(child: child),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    return tooltip == null ? button : Tooltip(message: tooltip!, child: button);
+  }
+}
+
 Widget userAvatar({
   required ColorScheme colorScheme,
   required MainController mainController,
   VoidCallback? onTap,
-  double? touchSize,
+  bool homeToolbar = false,
 }) {
+  final handleTap = onTap ?? mainController.toMinePage;
   return Semantics(
-    label: "我的",
-    child: Obx(
-      () {
-        if (mainController.accountService.isLogin.value) {
-          final avatarSize = touchSize == null ? 34.0 : 32.0;
-          final inset = ((touchSize ?? avatarSize) - avatarSize) / 2;
-          return Stack(
-            clipBehavior: .none,
-            children: [
-              Padding(
-                padding: EdgeInsets.all(inset),
-                child: NetworkImgLayer(
-                  type: .avatar,
-                  width: avatarSize,
-                  height: avatarSize,
-                  src: mainController.accountService.face.value,
-                ),
-              ),
-              Positioned.fill(
-                child: Material(
-                  type: .transparency,
-                  child: InkWell(
-                    onTap: onTap ?? mainController.toMinePage,
-                    splashColor: colorScheme.primaryContainer.withValues(
-                      alpha: 0.3,
-                    ),
-                    customBorder: const CircleBorder(),
-                  ),
-                ),
-              ),
-              Positioned(
-                right: inset - 4,
-                bottom: inset - 4,
-                child: Obx(
-                  () => MineController.anonymity.value
-                      ? IgnorePointer(
-                          child: Container(
-                            padding: const .all(2),
-                            decoration: BoxDecoration(
-                              shape: .circle,
-                              color: colorScheme.secondaryContainer,
-                            ),
-                            child: Icon(
-                              size: 14,
-                              MdiIcons.incognito,
-                              color: colorScheme.onSecondaryContainer,
-                            ),
-                          ),
-                        )
-                      : const SizedBox.shrink(),
-                ),
-              ),
-            ],
+    label: '我的',
+    child: Obx(() {
+      if (!mainController.accountService.isLogin.value) {
+        if (homeToolbar) {
+          return _HomeToolbarControl(
+            circular: true,
+            tooltip: '点击登录',
+            onTap: handleTap,
+            child: Icon(
+              Icons.person_rounded,
+              size: 20,
+              color: _HomeToolbarControl.foreground(colorScheme),
+            ),
           );
         }
         return SizedBox(
-          width: touchSize ?? 38,
-          height: touchSize ?? 38,
+          width: 38,
+          height: 38,
           child: IconButton(
             tooltip: '点击登录',
             style: IconButton.styleFrom(
               padding: .zero,
-              backgroundColor: touchSize == null
-                  ? colorScheme.onInverseSurface
-                  : null,
+              backgroundColor: colorScheme.onInverseSurface,
             ),
-            onPressed: onTap ?? mainController.toMinePage,
+            onPressed: handleTap,
             icon: Icon(
               Icons.person_rounded,
               size: 22,
@@ -429,33 +486,124 @@ Widget userAvatar({
             ),
           ),
         );
-      },
-    ),
+      }
+
+      final size = homeToolbar ? _HomeToolbarControl.diameter : 34.0;
+      final avatar = NetworkImgLayer(
+        type: .avatar,
+        width: size,
+        height: size,
+        src: mainController.accountService.face.value,
+      );
+      return Stack(
+        clipBehavior: .none,
+        children: [
+          if (homeToolbar)
+            _HomeToolbarControl(
+              circular: true,
+              borderWidth: 1.25,
+              onTap: handleTap,
+              child: avatar,
+            )
+          else ...[
+            Builder(
+              builder: (context) => DecoratedBox(
+                position: DecorationPosition.foreground,
+                decoration: AdvancedMaterials.isEnabled(context)
+                    ? BoxDecoration(
+                        shape: .circle,
+                        border: Border.fromBorderSide(
+                          AdvancedMaterials.glassBorderSide(
+                            colorScheme.brightness,
+                          ),
+                        ),
+                      )
+                    : const BoxDecoration(),
+                child: avatar,
+              ),
+            ),
+            Positioned.fill(
+              child: Material(
+                type: .transparency,
+                child: InkWell(
+                  onTap: handleTap,
+                  splashColor: colorScheme.primaryContainer.withValues(
+                    alpha: .3,
+                  ),
+                  customBorder: const CircleBorder(),
+                ),
+              ),
+            ),
+          ],
+          Positioned(
+            right: homeToolbar ? 2 : -2,
+            bottom: homeToolbar ? 2 : -2,
+            child: Obx(
+              () => MineController.anonymity.value
+                  ? IgnorePointer(
+                      child: Container(
+                        padding: const .all(2),
+                        decoration: BoxDecoration(
+                          shape: .circle,
+                          color: colorScheme.secondaryContainer,
+                        ),
+                        child: const Icon(size: 14, MdiIcons.incognito),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ),
+        ],
+      );
+    }),
   );
 }
 
-Widget msgBadge(MainController mainController) {
+Widget msgBadge(MainController mainController, {bool homeToolbar = false}) {
   return Obx(
     () {
       if (mainController.accountService.isLogin.value) {
         final count = mainController.msgUnReadCount.value;
         final isNumBadge = mainController.msgBadgeMode == .number;
-        return IconButton(
-          tooltip: '消息',
-          onPressed: () {
-            mainController
-              ..clearUnreadMsg()
-              ..lastCheckUnreadAt = DateTime.now().millisecondsSinceEpoch;
-            Get.toNamed('/whisper');
-          },
-          icon: Badge(
-            isLabelVisible:
-                mainController.msgBadgeMode != .hidden && count != null,
-            alignment: isNumBadge
-                ? const Alignment(0.0, -0.85)
-                : const Alignment(1.0, -0.85),
-            label: isNumBadge && count != null ? Text(count) : null,
-            child: const Icon(Icons.notifications_none),
+        void openMessages() {
+          mainController
+            ..clearUnreadMsg()
+            ..lastCheckUnreadAt = DateTime.now().millisecondsSinceEpoch;
+          Get.toNamed('/whisper');
+        }
+
+        final badge = Badge(
+          isLabelVisible:
+              mainController.msgBadgeMode != .hidden && count != null,
+          alignment: isNumBadge
+              ? const Alignment(0, -.85)
+              : const Alignment(1, -.85),
+          label: isNumBadge && count != null ? Text(count) : null,
+          child: const Icon(Icons.notifications_none, size: 20),
+        );
+        if (homeToolbar) {
+          return _HomeToolbarControl(
+            circular: true,
+            tooltip: '消息',
+            onTap: openMessages,
+            child: Builder(
+              builder: (context) => IconTheme.merge(
+                data: IconThemeData(
+                  color: _HomeToolbarControl.foreground(
+                    ColorScheme.of(context),
+                  ),
+                ),
+                child: badge,
+              ),
+            ),
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.only(right: 4),
+          child: MxCircleIsland(
+            tooltip: '消息',
+            onPressed: openMessages,
+            icon: badge,
           ),
         );
       }

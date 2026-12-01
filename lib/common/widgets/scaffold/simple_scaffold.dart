@@ -10,12 +10,14 @@ class SimpleScaffold extends StatelessWidget {
     this.backgroundColor,
     this.fab,
     this.appBar,
+    this.extendBodyBehindAppBar = false,
     required this.body,
   });
 
   final Color? backgroundColor;
   final Widget? fab;
   final Widget? appBar;
+  final bool extendBodyBehindAppBar;
   final Widget body;
 
   @override
@@ -25,6 +27,7 @@ class SimpleScaffold extends StatelessWidget {
       child: ScaffoldLayout(
         fab: fab,
         appBar: appBar,
+        extendBodyBehindAppBar: extendBodyBehindAppBar,
         body: body,
       ),
     );
@@ -39,11 +42,13 @@ class ScaffoldLayout
     super.key,
     this.fab,
     this.appBar,
+    this.extendBodyBehindAppBar = false,
     required this.body,
   });
 
   final Widget? fab;
   final Widget? appBar;
+  final bool extendBodyBehindAppBar;
   final Widget body;
 
   @override
@@ -60,7 +65,19 @@ class ScaffoldLayout
   SlottedContainerRenderObjectMixin<ScaffoldType, RenderBox> createRenderObject(
     BuildContext context,
   ) {
-    return _RenderScaffoldLayout();
+    return _RenderScaffoldLayout(
+      extendBodyBehindAppBar: extendBodyBehindAppBar,
+    );
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant SlottedContainerRenderObjectMixin<ScaffoldType, RenderBox>
+    renderObject,
+  ) {
+    (renderObject as _RenderScaffoldLayout).extendBodyBehindAppBar =
+        extendBodyBehindAppBar;
   }
 }
 
@@ -68,6 +85,16 @@ class _RenderScaffoldLayout extends RenderBox
     with
         SlottedContainerRenderObjectMixin<ScaffoldType, RenderBox>,
         SlottedLayoutMixin {
+  _RenderScaffoldLayout({required this._extendBodyBehindAppBar});
+
+  bool _extendBodyBehindAppBar;
+  bool get extendBodyBehindAppBar => _extendBodyBehindAppBar;
+  set extendBodyBehindAppBar(bool value) {
+    if (_extendBodyBehindAppBar == value) return;
+    _extendBodyBehindAppBar = value;
+    markNeedsLayout();
+  }
+
   RenderBox? get fab => childForSlot(.fab);
   RenderBox? get appBar => childForSlot(.appBar);
   RenderBox get body => childForSlot(.body)!;
@@ -91,11 +118,16 @@ class _RenderScaffoldLayout extends RenderBox
       ).height;
       setOffset(appBar, .zero);
 
-      bodyOffset = Offset(0, appBarHeight);
-      bodyConstraints = BoxConstraints.tightFor(
-        width: constraints.maxWidth,
-        height: math.max(constraints.maxHeight - appBarHeight, 0.0),
-      );
+      if (_extendBodyBehindAppBar) {
+        bodyOffset = .zero;
+        bodyConstraints = constraints;
+      } else {
+        bodyOffset = Offset(0, appBarHeight);
+        bodyConstraints = BoxConstraints.tightFor(
+          width: constraints.maxWidth,
+          height: math.max(constraints.maxHeight - appBarHeight, 0.0),
+        );
+      }
     } else {
       bodyOffset = .zero;
       bodyConstraints = constraints;
@@ -125,8 +157,14 @@ class _RenderScaffoldLayout extends RenderBox
       }
     }
 
-    doPaint(appBar);
-    doPaint(body);
-    doPaint(fab);
+    if (_extendBodyBehindAppBar) {
+      doPaint(body);
+      doPaint(appBar);
+      doPaint(fab);
+    } else {
+      doPaint(appBar);
+      doPaint(body);
+      doPaint(fab);
+    }
   }
 }

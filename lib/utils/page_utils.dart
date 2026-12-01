@@ -473,6 +473,7 @@ abstract final class PageUtils {
     required Widget child,
     ValueGetter<EdgeInsets>? padding,
     double maxWidth = 500,
+    bool fitContent = false,
   }) {
     if (!context.mounted) {
       return null;
@@ -482,6 +483,7 @@ abstract final class PageUtils {
         pageBuilder: (context, animation, secondaryAnimation) {
           final isPortrait = MediaQuery.isPortraitOf(context);
           return SafeArea(
+            bottom: !isPortrait,
             child: CustomFractionallySizedBox(
               maxWidth: maxWidth,
               widthFactor: isPortrait ? 1.0 : 0.5,
@@ -489,7 +491,12 @@ abstract final class PageUtils {
               alignment: isPortrait ? .bottomCenter : .centerRight,
               child: Padding(
                 padding: isPortrait ? padding?.call() ?? .zero : .zero,
-                child: child,
+                child: fitContent
+                    ? Align(
+                        alignment: isPortrait ? .bottomCenter : .center,
+                        child: SizedBox(width: double.infinity, child: child),
+                      )
+                    : child,
               ),
             ),
           );
@@ -514,14 +521,14 @@ abstract final class PageUtils {
     );
   }
 
-  static void toLiveRoom(
+  static Future<void>? toLiveRoom(
     int? roomId, {
     bool off = false,
   }) {
     if (roomId == null) {
-      return;
+      return null;
     }
-    Get.offOrToNamed(
+    return Get.offOrToNamed<void>(
       '/liveRoom',
       arguments: roomId,
       off: off,
@@ -578,32 +585,55 @@ abstract final class PageUtils {
     int? aid,
     bool off = false,
     bool viewLater = false,
+  }) =>
+      pushPgcFromUri(
+        uri,
+        isPgc: isPgc,
+        progress: progress,
+        aid: aid,
+        off: off,
+        viewLater: viewLater,
+      ) !=
+      null;
+
+  static Future<void>? pushPgcFromUri(
+    String uri, {
+    bool isPgc = true,
+    int? progress,
+    int? aid,
+    bool off = false,
+    bool viewLater = false,
+    bool Function()? canOpen,
+    VoidCallback? onPop,
   }) {
     RegExpMatch? match = _pgcRegex.firstMatch(uri);
     if (match != null) {
       bool isSeason = match.group(1) == 'ss';
       String id = match.group(2)!;
       if (isPgc) {
-        viewPgc(
+        return viewPgc(
           seasonId: isSeason ? id : null,
           epId: isSeason ? null : .parse(id),
           progress: progress,
           off: off,
           viewLater: viewLater,
+          canOpen: canOpen,
+          onPop: onPop,
         );
       } else {
-        viewPugv(
+        return viewPugv(
           seasonId: isSeason ? id : null,
           epId: isSeason ? null : .parse(id),
           aid: aid,
           progress: progress,
           off: off,
           viewLater: viewLater,
+          canOpen: canOpen,
+          onPop: onPop,
         );
       }
-      return true;
     }
-    return false;
+    return null;
   }
 
   static EpisodeItem findEpisode(
@@ -628,18 +658,21 @@ abstract final class PageUtils {
     int? progress, // milliseconds
     bool off = false,
     bool viewLater = false,
+    bool Function()? canOpen,
+    VoidCallback? onPop,
   }) async {
     try {
       SmartDialog.showLoading(msg: '资源获取中');
       final res = await SearchHttp.pgcInfo(seasonId: seasonId, epId: epId);
       SmartDialog.dismiss();
+      if (canOpen?.call() == false) return;
       if (res case Success(:final response)) {
         final (EpisodeItem? episode, int? sectionIndex) = response.findEpisode(
           epId,
         );
 
         if (episode != null) {
-          toVideoPage(
+          final route = toVideoPage(
             videoType: .pgc,
             bvid: episode.bvid!,
             cid: episode.cid!,
@@ -655,6 +688,10 @@ abstract final class PageUtils {
             },
             off: off,
           );
+          if (onPop != null && route != null) {
+            await route;
+            onPop();
+          }
         } else {
           SmartDialog.showToast('剧集为空');
         }
@@ -675,11 +712,14 @@ abstract final class PageUtils {
     int? progress, // milliseconds
     bool off = false,
     bool viewLater = false,
+    bool Function()? canOpen,
+    VoidCallback? onPop,
   }) async {
     try {
       SmartDialog.showLoading(msg: '资源获取中');
       final res = await SearchHttp.pugvInfo(seasonId: seasonId, epId: epId);
       SmartDialog.dismiss();
+      if (canOpen?.call() == false) return;
       if (res case Success(:final response)) {
         final episodes = response.episodes;
         if (episodes != null && episodes.isNotEmpty) {
@@ -694,7 +734,7 @@ abstract final class PageUtils {
           }
           episode ??= episodes.first;
 
-          toVideoPage(
+          final route = toVideoPage(
             videoType: .pugv,
             aid: episode.aid!,
             cid: episode.cid!,
@@ -708,6 +748,10 @@ abstract final class PageUtils {
             },
             off: off,
           );
+          if (onPop != null && route != null) {
+            await route;
+            onPop();
+          }
         } else {
           SmartDialog.showToast('资源加载失败');
         }

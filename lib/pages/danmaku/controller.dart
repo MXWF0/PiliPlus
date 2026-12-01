@@ -4,11 +4,14 @@ import 'dart:io' show File;
 import 'package:PiliPlus/grpc/bilibili/community/service/dm/v1.pb.dart';
 import 'package:PiliPlus/grpc/dm.dart';
 import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
+import 'package:PiliPlus/mx/player/danmaku_smart_filter.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/danmaku_utils.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
+import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:path/path.dart' as path;
 
@@ -17,21 +20,37 @@ class PlDanmakuController {
     this._cid,
     this._plPlayerController,
     this._isFileSource,
-  ) : _mergeDanmaku = _plPlayerController.mergeDanmaku;
+    this._onFilterChanged,
+  ) {
+    _settings = _preferences;
+    MxConfigBus.instance.revision(.player).addListener(_updateFilters);
+  }
 
   final int _cid;
   final PlPlayerController _plPlayerController;
-  final bool _mergeDanmaku;
   final bool _isFileSource;
+  final void Function() _onFilterChanged;
+  bool _disposed = false;
+
+  late DanmakuFilterSettings _settings;
+  DanmakuFilterSettings get _preferences => (
+    merge: Pref.mergeDanmaku,
+    smart: Pref.danmakuSmartFold,
+    featured: Pref.danmakuFeaturedOnly,
+  );
 
   late final _isLogin = Accounts.main.isLogin;
 
   final Map<int, List<DanmakuElem>> _dmSegMap = HashMap();
+  final Map<int, List<DanmakuElem>> _sourceSegments = {};
   // 已请求的段落标记
   late final Set<int> _requestedSeg = HashSet();
 
   void dispose() {
+    _disposed = true;
+    MxConfigBus.instance.revision(.player).removeListener(_updateFilters);
     _dmSegMap.clear();
+    _sourceSegments.clear();
     _requestedSeg.clear();
   }
 
@@ -48,43 +67,66 @@ class PlDanmakuController {
       segmentIndex: segmentIndex + 1,
     );
 
+    if (_disposed) return;
     if (res case Success(:final response)) {
       if (response.state == 1) {
         _plPlayerController.dmState.add(_cid);
       }
-      handleDanmaku(response.elems);
+      _storeSegment(segmentIndex, response.elems);
     } else {
       _requestedSeg.remove(segmentIndex);
     }
   }
 
-  void handleDanmaku(List<DanmakuElem> elems) {
+  void _storeSegment(int index, List<DanmakuElem> elems) {
     if (elems.isEmpty) return;
-    final uniques = HashMap<String, DanmakuElem>();
-
-    final filters = _plPlayerController.filters;
-    final shouldFilter = filters.count != 0;
-    for (final element in elems) {
-      if (_isLogin) {
+    if (_isLogin) {
+      for (final element in elems) {
         element.isSelf = element.midHash == _plPlayerController.midHash;
       }
+    }
+    _sourceSegments[index] = elems;
+    if (_settings.smart) {
+      _rebuildFilter();
+    } else {
+      _indexElements(elems, smart: false);
+    }
+  }
 
-      if (!element.isSelf) {
-        if (_mergeDanmaku) {
-          final elem = uniques[element.content];
-          if (elem == null) {
-            uniques[element.content] = element..count = 1;
-          } else {
-            elem.count++;
-            continue;
-          }
-        }
+  void _updateFilters() {
+    final next = _preferences;
+    if (next == _settings) return;
+    _settings = next;
+    _rebuildFilter();
+    _onFilterChanged();
+  }
 
-        if (shouldFilter && filters.remove(element)) {
-          continue;
-        }
+  void _rebuildFilter() {
+    _dmSegMap.clear();
+    if (_settings.smart) {
+      _indexElements(
+        _sourceSegments.values.expand((segment) => segment),
+        smart: true,
+      );
+    } else {
+      for (final segment in _sourceSegments.values) {
+        _indexElements(segment, smart: false);
       }
+    }
+  }
 
+  void _indexElements(Iterable<DanmakuElem> elems, {required bool smart}) {
+    final filters = _plPlayerController.filters;
+    final eligible = filters.count == 0
+        ? elems
+        : elems.where((e) => e.isSelf || !filters.remove(e));
+    final folded = smart || _settings.merge
+        ? DanmakuSmartFilter.fold(eligible, smart: smart)
+        : eligible;
+    for (final element in folded) {
+      if (_settings.featured && !DanmakuSmartFilter.isFeatured(element)) {
+        continue;
+      }
       final int pos = element.progress ~/ 100; //每0.1秒存储一次
       (_dmSegMap[pos] ??= []).add(element);
     }
@@ -122,9 +164,9 @@ class PlDanmakuController {
       );
       if (!file.existsSync()) return;
       final bytes = await file.readAsBytes();
-      if (bytes.isEmpty) return;
+      if (_disposed || bytes.isEmpty) return;
       final elem = DmSegMobileReply.fromBuffer(bytes).elems;
-      handleDanmaku(elem);
+      _storeSegment(0, elem);
     } catch (e, s) {
       Utils.reportError(e, s);
     }

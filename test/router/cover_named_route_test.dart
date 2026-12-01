@@ -114,7 +114,10 @@ void main() {
         const Cubic(0.25, 0.1, 0.25, 1),
       );
       expect(find.byType(CoverVisual, skipOffstage: false), findsNWidgets(3));
-      final blur = tester.widget<ImageFiltered>(find.byType(ImageFiltered));
+      final activeFilters = find.byWidgetPredicate(
+        (widget) => widget is ImageFiltered && widget.enabled,
+      );
+      final blur = tester.widget<ImageFiltered>(activeFilters);
       expect(blur.enabled, isTrue);
       final t = ModalRoute.of(target)!.animation!.value;
       final p = t * t * (3 - 2 * t);
@@ -129,14 +132,14 @@ void main() {
       // Only the old route is inside the filter. Target and flight stay sharp.
       expect(
         find.descendant(
-          of: find.byType(ImageFiltered),
+          of: activeFilters,
           matching: find.byType(CoverHandoff, skipOffstage: false),
         ),
         findsNothing,
       );
       expect(
         find.descendant(
-          of: find.byType(ImageFiltered),
+          of: activeFilters,
           matching: find.byType(CoverVisual, skipOffstage: false),
           skipOffstage: false,
         ),
@@ -164,7 +167,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: find.byType(ImageFiltered), matching: newHandoff),
+        find.descendant(of: activeFilters, matching: newHandoff),
         findsNothing,
       );
       final oldRoute = ModalRoute.of(tester.element(oldHandoff));

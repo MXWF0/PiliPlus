@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
+import 'package:PiliPlus/common/widgets/motion/cover_motion.dart';
 import 'package:PiliPlus/common/widgets/select_mask.dart';
 import 'package:PiliPlus/common/widgets/stat/stat.dart';
 import 'package:PiliPlus/http/search.dart';
@@ -183,16 +184,17 @@ class VideoCardHLater extends StatelessWidget {
 Future<void> onPushLater(
   LaterItemModel item, {
   ValueChanged<int>? onViewLater,
+  CoverTransitionData? coverTransition,
 }) async {
   if (item.isPugv ?? false) {
-    PageUtils.viewPugv(seasonId: item.aid);
+    await PageUtils.viewPugv(seasonId: item.aid);
     return;
   }
   if (item.isPgc ?? false) {
     if (item.bangumi?.epId != null) {
-      PageUtils.viewPgc(epId: item.bangumi!.epId, viewLater: true);
+      await PageUtils.viewPgc(epId: item.bangumi!.epId, viewLater: true);
     } else if (item.redirectUrl?.isNotEmpty == true) {
-      PageUtils.viewPgcFromUri(item.redirectUrl!, viewLater: true);
+      await PageUtils.pushPgcFromUri(item.redirectUrl!, viewLater: true);
     }
     return;
   }
@@ -213,6 +215,7 @@ Future<void> onPushLater(
           cover: item.pic,
           title: item.title,
           dimension: item.dimension,
+          coverTransition: coverTransition,
           extraArguments: const {'viewLater': true},
         );
       }

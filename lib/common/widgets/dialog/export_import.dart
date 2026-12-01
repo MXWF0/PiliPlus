@@ -5,6 +5,7 @@ import 'dart:typed_data' show Uint8List;
 
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/utils/config_archive.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/extension/file_ext.dart';
@@ -16,8 +17,6 @@ import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart' show Clipboard;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
-import 'package:get/get_core/src/get_main.dart';
-import 'package:get/get_navigation/src/extension_navigation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:re_highlight/languages/json.dart';
 import 'package:re_highlight/re_highlight.dart';
@@ -84,21 +83,18 @@ Future<void> importFromClipBoard<T>(
             );
             result.render(renderer);
           }
-          return AlertDialog(
+          return WeekoDialog(
             title: Text('是否导入如下$title？'),
-            content: SingleChildScrollView(
-              child: Text.rich(renderer.span!),
+            content: WeekoCard(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(12),
+                child: Text.rich(renderer.span!),
+              ),
             ),
-            actions: [
-              TextButton(
-                onPressed: Get.back,
-                child: Text('取消', style: TextStyle(color: colorScheme.outline)),
-              ),
-              TextButton(
-                onPressed: () => Get.back(result: true),
-                child: const Text('确定'),
-              ),
-            ],
+            actions: WeekoActionRow(
+              onCancel: () => Navigator.of(context).pop(),
+              onConfirm: () => Navigator.of(context).pop(true),
+            ),
           );
         },
       );
@@ -157,7 +153,7 @@ void importFromInput<T>(
   showDialog(
     context: context,
     builder: (context) => StatefulBuilder(
-      builder: (context, setState) => AlertDialog(
+      builder: (context, setState) => WeekoDialog(
         title: Text('输入$title'),
         constraints: Style.dialogFixedConstraints,
         content: TextFormField(
@@ -165,10 +161,10 @@ void importFromInput<T>(
           minLines: 4,
           maxLines: 12,
           autofocus: true,
-          decoration: const InputDecoration(
-            border: OutlineInputBorder(),
-            errorMaxLines: 3,
-          ),
+          decoration: WeekoStyle.field(
+            context,
+            title,
+          ).copyWith(errorMaxLines: 3),
           validator: (value) {
             if (forceErrorText != null) return forceErrorText;
             try {
@@ -179,50 +175,42 @@ void importFromInput<T>(
             }
           },
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(
-              '取消',
-              style: TextStyle(color: ColorScheme.of(context).outline),
-            ),
-          ),
-          TextButton(
-            onPressed: submitting
-                ? null
-                : () async {
-                    if (submitting || !key.currentState!.validate()) return;
-                    setState(() => submitting = true);
-                    try {
-                      await onImport(json);
-                      if (!context.mounted ||
-                          !ModalRoute.of(context)!.isCurrent) {
-                        return;
-                      }
-                      Navigator.of(context).pop();
-                      SmartDialog.showToast('导入成功');
-                    } catch (e) {
-                      if (!context.mounted ||
-                          !ModalRoute.of(context)!.isCurrent) {
-                        rethrow;
-                      }
-                      forceErrorText = '导入失败：$e';
-                      key.currentState!.validate();
-                      forceErrorText = null;
-                    } finally {
-                      if (context.mounted) setState(() => submitting = false);
+        actions: WeekoActionRow(
+          onCancel: () => Navigator.of(context).pop(),
+          onConfirm: submitting
+              ? null
+              : () async {
+                  if (submitting || !key.currentState!.validate()) return;
+                  setState(() => submitting = true);
+                  try {
+                    await onImport(json);
+                    if (!context.mounted ||
+                        !ModalRoute.of(context)!.isCurrent) {
+                      return;
                     }
-                  },
-            child: submitting
-                ? SizedBox.square(
-                    dimension: 18,
-                    child: MediaQuery.disableAnimationsOf(context)
-                        ? const Icon(Icons.hourglass_empty, size: 18)
-                        : const CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text('确定'),
-          ),
-        ],
+                    Navigator.of(context).pop();
+                    SmartDialog.showToast('导入成功');
+                  } catch (e) {
+                    if (!context.mounted ||
+                        !ModalRoute.of(context)!.isCurrent) {
+                      rethrow;
+                    }
+                    forceErrorText = '导入失败：$e';
+                    key.currentState!.validate();
+                    forceErrorText = null;
+                  } finally {
+                    if (context.mounted) setState(() => submitting = false);
+                  }
+                },
+          confirmChild: submitting
+              ? SizedBox.square(
+                  dimension: 18,
+                  child: MediaQuery.disableAnimationsOf(context)
+                      ? const Icon(Icons.hourglass_empty, size: 18)
+                      : const CircularProgressIndicator(strokeWidth: 2),
+                )
+              : null,
+        ),
       ),
     ),
   );
@@ -287,26 +275,19 @@ Future<void> _importAllDataFromArchive(BuildContext context) async {
 
   if (!context.mounted) return;
 
-  final actions = [
-    TextButton(
-      onPressed: Get.back,
-      child: Text(
-        '取消',
-        style: TextStyle(color: ColorScheme.of(context).outline),
-      ),
-    ),
-    TextButton(
-      onPressed: () => Get.back(result: true),
-      child: const Text('继续'),
-    ),
-  ];
+  WeekoActionRow actions(BuildContext dialogContext) => WeekoActionRow(
+    onCancel: () => Navigator.of(dialogContext).pop(),
+    onConfirm: () => Navigator.of(dialogContext).pop(true),
+    confirmLabel: '继续',
+    destructive: true,
+  );
 
   final res = await showDialog<bool>(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => WeekoDialog(
       title: const Text('导入所有数据？'),
       content: const Text('将用压缩包内的设置、账号信息、历史评论、搜索记录、黑名单、自定义字体覆盖当前数据，此操作不可撤销。'),
-      actions: actions,
+      actions: actions(context),
     ),
   );
 
@@ -319,10 +300,10 @@ Future<void> _importAllDataFromArchive(BuildContext context) async {
         if (!context.mounted) return false;
         return await showDialog<bool>(
               context: context,
-              builder: (context) => AlertDialog(
+              builder: (context) => WeekoDialog(
                 title: const Text('注意'),
                 content: Text(warning),
-                actions: actions,
+                actions: actions(context),
               ),
             ) ??
             false;
@@ -337,30 +318,34 @@ Future<void> _importAllDataFromArchive(BuildContext context) async {
 }
 
 Future<void> showDataImportExportDialog(BuildContext context) {
-  final pageContext = context;
   return showDialog(
     context: context,
-    builder: (context) {
+    builder: (dialogContext) {
       const style = TextStyle(fontSize: 15);
-      return SimpleDialog(
-        clipBehavior: .hardEdge,
+      return WeekoDialog(
         title: const Text('导入/导出所有数据'),
-        children: [
-          DialogOption(
-            child: const Text('导出到压缩包', style: style),
-            onPressed: () {
-              Get.back();
-              _exportAllDataToArchive();
-            },
+        content: WeekoCard(
+          child: Column(
+            mainAxisSize: .min,
+            crossAxisAlignment: .stretch,
+            children: [
+              DialogOption(
+                child: const Text('导出到压缩包', style: style),
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                  _exportAllDataToArchive();
+                },
+              ),
+              DialogOption(
+                child: const Text('从压缩包导入', style: style),
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                  _importAllDataFromArchive(context);
+                },
+              ),
+            ],
           ),
-          DialogOption(
-            child: const Text('从压缩包导入', style: style),
-            onPressed: () {
-              Get.back();
-              _importAllDataFromArchive(pageContext);
-            },
-          ),
-        ],
+        ),
       );
     },
   );
@@ -374,57 +359,82 @@ Future<void> showImportExportDialog<T>(
   required ValueGetter<String> localFileName,
 }) => showDialog(
   context: context,
-  builder: (context) {
+  builder: (dialogContext) {
     const style = TextStyle(fontSize: 15);
-    return SimpleDialog(
-      clipBehavior: .hardEdge,
+    return WeekoDialog(
       title: Text('导入/导出$title'),
-      children: [
-        DialogOption(
-          child: const Text('导出至剪贴板', style: style),
-          onPressed: () {
-            Get.back();
-            exportToClipBoard(onExport: onExport);
-          },
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: .min,
+          crossAxisAlignment: .stretch,
+          spacing: 10,
+          children: [
+            WeekoCard(
+              child: Column(
+                mainAxisSize: .min,
+                crossAxisAlignment: .stretch,
+                children: [
+                  DialogOption(
+                    child: const Text('导出至剪贴板', style: style),
+                    onPressed: () {
+                      Navigator.of(dialogContext).pop();
+                      exportToClipBoard(onExport: onExport);
+                    },
+                  ),
+                  DialogOption(
+                    child: const Text('导出文件至本地', style: style),
+                    onPressed: () {
+                      Navigator.of(dialogContext).pop();
+                      exportToLocalFile(
+                        onExport: onExport,
+                        localFileName: localFileName,
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+            WeekoCard(
+              child: Column(
+                mainAxisSize: .min,
+                crossAxisAlignment: .stretch,
+                children: [
+                  DialogOption(
+                    child: const Text('输入', style: style),
+                    onPressed: () {
+                      Navigator.of(dialogContext).pop();
+                      importFromInput<T>(
+                        context,
+                        title: title,
+                        onImport: onImport,
+                      );
+                    },
+                  ),
+                  DialogOption(
+                    child: const Text('从剪贴板导入', style: style),
+                    onPressed: () {
+                      Navigator.of(dialogContext).pop();
+                      importFromClipBoard<T>(
+                        context,
+                        title: title,
+                        onExport: onExport,
+                        onImport: onImport,
+                      );
+                    },
+                  ),
+                  DialogOption(
+                    child: const Text('从本地文件导入', style: style),
+                    onPressed: () {
+                      Navigator.of(dialogContext).pop();
+                      importFromLocalFile<T>(onImport: onImport);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
-        DialogOption(
-          child: const Text('导出文件至本地', style: style),
-          onPressed: () {
-            Get.back();
-            exportToLocalFile(onExport: onExport, localFileName: localFileName);
-          },
-        ),
-        Divider(
-          height: 1,
-          color: ColorScheme.of(context).outline.withValues(alpha: 0.1),
-        ),
-        DialogOption(
-          child: const Text('输入', style: style),
-          onPressed: () {
-            Get.back();
-            importFromInput<T>(context, title: title, onImport: onImport);
-          },
-        ),
-        DialogOption(
-          child: const Text('从剪贴板导入', style: style),
-          onPressed: () {
-            Get.back();
-            importFromClipBoard<T>(
-              context,
-              title: title,
-              onExport: onExport,
-              onImport: onImport,
-            );
-          },
-        ),
-        DialogOption(
-          child: const Text('从本地文件导入', style: style),
-          onPressed: () {
-            Get.back();
-            importFromLocalFile<T>(onImport: onImport);
-          },
-        ),
-      ],
+      ),
     );
   },
 );

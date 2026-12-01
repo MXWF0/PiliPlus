@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert' show utf8, jsonDecode;
-import 'dart:io' show Platform, File;
+import 'dart:io' show Platform, File, FileSystemException;
 import 'dart:math' show min;
 import 'dart:ui';
 
@@ -35,6 +35,9 @@ import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
 import 'package:PiliPlus/models_new/video/video_detail/episode.dart' as ugc;
 import 'package:PiliPlus/models_new/video/video_pbp/data.dart';
 import 'package:PiliPlus/models_new/video/video_play_info/subtitle.dart';
+import 'package:PiliPlus/mx/dlna/dlna_remote_controller.dart';
+import 'package:PiliPlus/mx/player/dual_subtitle.dart';
+import 'package:PiliPlus/mx/player/playback_failover.dart';
 import 'package:PiliPlus/models_new/video/video_stein_edgeinfo/data.dart';
 import 'package:PiliPlus/pages/audio/view.dart';
 import 'package:PiliPlus/pages/common/publish/publish_route.dart';
@@ -58,6 +61,7 @@ import 'package:PiliPlus/utils/connectivity_utils.dart';
 import 'package:PiliPlus/utils/extension/nested_scroll_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/mx/stats/watch_stats_model.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/reply_scheme_helper.dart';
@@ -134,8 +138,14 @@ class VideoDetailController extends GetxController
   final videoPlayerKey = GlobalKey();
   final childKey = GlobalKey<MiniScaffoldState>();
 
-  final plPlayerController = PlPlayerController.getInstance()
-    ..brightness.value = -1;
+  VideoDetailController() {
+    plPlayerController = PlPlayerController.getInstance(
+      onlyPlayAudio: onlyPlayAudio,
+    )..brightness.value = -1;
+  }
+
+  final onlyPlayAudio = false.obs;
+  late final PlPlayerController plPlayerController;
   bool get setSystemBrightness => plPlayerController.setSystemBrightness;
   bool get removeSafeArea => plPlayerController.removeSafeArea;
   double get uiScale => plPlayerController.uiScale;
@@ -143,6 +153,7 @@ class VideoDetailController extends GetxController
   late VideoItem firstVideo;
   String? videoUrl;
   String? audioUrl;
+  List<PlaybackLine> _backupLines = const [];
   Duration? defaultST;
   Duration? playedTime;
   String playedTimePos(bool hasParams) {
@@ -389,7 +400,8 @@ class VideoDetailController extends GetxController
       width: entry.ep?.width ?? entry.pageData?.width ?? 1,
       height: entry.ep?.height ?? entry.pageData?.height ?? 1,
     );
-    if (watchProgress.get(cid.value.toString()) case final int progress?) {
+    if ((args.remove('progress') ?? watchProgress.get(cid.value.toString()))
+        case final int progress) {
       if (progress >= entry.totalTimeMilli - 400) {
         defaultST = Duration.zero;
       } else {
@@ -733,7 +745,9 @@ class VideoDetailController extends GetxController
       ..buffered.value = 0;
 
     firstVideo = findVideoByQa(currentVideoQa.code, setCodecs: true);
-    videoUrl = VideoUtils.getCdnUrl(firstVideo.playUrls);
+    final videos = VideoUtils.playbackUrls(firstVideo.playUrls);
+    videoUrl = videos.first;
+    var audios = const <String>[];
 
     /// 根据currentAudioQa 重新设置audioUrl
     if (currentAudioQa != null) {
@@ -741,8 +755,10 @@ class VideoDetailController extends GetxController
         (i) => i.id == currentAudioQa!.code,
         orElse: () => data.dash!.audio!.first,
       );
-      audioUrl = VideoUtils.getCdnUrl(firstAudio.playUrls, isAudio: true);
+      audios = VideoUtils.playbackUrls(firstAudio.playUrls, isAudio: true);
     }
+    audioUrl = audios.firstOrNull;
+    _backupLines = VideoUtils.backupPlaybackLines(videos, audios);
 
     playerInit();
   }
@@ -762,11 +778,15 @@ class VideoDetailController extends GetxController
 
   Future<void> playerInit({
     bool? autoplay,
+    Duration? resumeAt,
     bool autoFullScreenFlag = false,
   }) async {
-    Duration? seek = defaultST ?? playedTime;
-    if (seek == .zero) seek = null;
-    seek ??= getFirstSegment();
+    Duration? seek = resumeAt;
+    if (seek == null) {
+      seek = defaultST ?? playedTime;
+      if (seek == .zero) seek = null;
+      seek ??= getFirstSegment();
+    }
     await plPlayerController.setDataSource(
       isFileSource
           ? FileSource(
@@ -778,8 +798,10 @@ class VideoDetailController extends GetxController
           : NetworkSource(
               videoSource: videoUrl!,
               audioSource: audioUrl,
+              alternates: _backupLines,
             ),
       seekTo: seek,
+      audioMode: onlyPlayAudio,
       duration: data.timeLength == null
           ? null
           : Duration(milliseconds: data.timeLength!),
@@ -800,8 +822,12 @@ class VideoDetailController extends GetxController
       height: firstVideo.height,
       volume: volume,
       autoFullScreenFlag: autoFullScreenFlag,
-      freshVideoOutput: args['coverTransition'] != null && !videoState.value,
+      freshVideoOutput:
+          args['coverTransition'] != null &&
+          !videoState.value &&
+          !onlyPlayAudio.value,
       rotate: _rotate,
+      watchMedia: _statsMedia(),
     );
 
     if (isClosed) return;
@@ -815,12 +841,78 @@ class VideoDetailController extends GetxController
         _queryPlayInfo();
       }
 
-      if (plPlayerController.showDmChart && dmTrend.value == null) {
+      if (!onlyPlayAudio.value &&
+          plPlayerController.showDmChart &&
+          dmTrend.value == null) {
         _getDmTrend();
       }
     }
 
     defaultST = null;
+  }
+
+  WatchMedia Function() _statsMedia() {
+    final mediaBvid = bvid;
+    final mediaCid = cid.value;
+    final sourceEntry = isFileSource ? entry : null;
+    final episode = epId ?? sourceEntry?.ep?.episodeId ?? 0;
+    final kind = switch (videoType) {
+      .pgc => WatchKind.series,
+      .pugv => WatchKind.course,
+      .ugc => episode == 0 ? WatchKind.video : WatchKind.series,
+    };
+    final sourceTitle = args['bvid'] == mediaBvid
+        ? args['title'] as String?
+        : null;
+    final sourceCover = cover.value;
+    return () {
+      final detail = isUgc && sourceEntry == null
+          ? ugcIntroCtr.videoDetail.value
+          : null;
+      final ugc = detail?.bvid == mediaBvid ? detail : null;
+      final series = !isUgc && sourceEntry == null ? pgcIntroCtr.pgcItem : null;
+      final episodeInfo = series?.findEpisode(episode).$1;
+      final title =
+          sourceEntry?.showTitle ??
+          (series?.title == null || episodeInfo?.showTitle == null
+              ? series?.title
+              : '${series!.title} · ${episodeInfo!.showTitle}') ??
+          ugc?.title ??
+          sourceTitle ??
+          mediaBvid;
+      return WatchMedia(
+        id: episode == 0 ? mediaBvid : 'episode:$episode',
+        title: title,
+        kind: kind,
+        bvid: mediaBvid,
+        cover: episodeInfo?.cover ?? ugc?.pic ?? sourceCover,
+        creator:
+            sourceEntry?.ownerName ??
+            ugc?.owner?.name ??
+            series?.upInfo?.uname ??
+            '',
+        creatorId:
+            sourceEntry?.ownerId ?? ugc?.owner?.mid ?? series?.upInfo?.mid ?? 0,
+        zone: switch (kind) {
+          .series => '番剧与影视',
+          .course => '课程',
+          _ => ugc?.tname ?? '',
+        },
+        cid: mediaCid,
+        episode: episode,
+        offline: sourceEntry != null,
+      );
+    };
+  }
+
+  Future<void> toggleListening() async {
+    final controller = plPlayerController;
+    if (controller.processing) return;
+    final state = controller.videoPlayerController!.state;
+    final position = state.position;
+    final wasPlaying = state.playing;
+    onlyPlayAudio.toggle();
+    await playerInit(autoplay: wasPlaying, resumeAt: position);
   }
 
   bool isQuerying = false;
@@ -945,17 +1037,23 @@ class VideoDetailController extends GetxController
       if (dash == null) {
         if (data.durl case final durl?) {
           // it will cause all files to be opened simultaneously
-          if (durl.length > 1) {
-            // TODO: refa
-            final sb = StringBuffer('edl://!no_chapters;');
-            for (var i in durl) {
-              final video = VideoUtils.getCdnUrl(i.playUrls);
-              sb.write('%${video.length}%$video,length=${i.length! / 1000};');
-            }
-            videoUrl = sb.toString();
-          } else {
-            videoUrl = VideoUtils.getCdnUrl(durl.single.playUrls);
-          }
+          final segments = [
+            for (final part in durl) VideoUtils.playbackUrls(part.playUrls),
+          ];
+          final videos = durl.length == 1
+              ? segments.single
+              : <String>[
+                  for (
+                    var line = 0;
+                    segments.any((urls) => urls.length > line);
+                    line++
+                  )
+                    'edl://!no_chapters;${[
+                      for (final (index, urls) in segments.indexed) (url: line < urls.length ? urls[line] : urls.first, length: durl[index].length! / 1000),
+                    ].map((part) => '%${utf8.encode(part.url).length}%${part.url},length=${part.length};').join()}',
+                ];
+          videoUrl = videos.first;
+          _backupLines = VideoUtils.backupPlaybackLines(videos, const []);
 
           audioUrl = '';
 
@@ -1012,20 +1110,23 @@ class VideoDetailController extends GetxController
       currentDecodeFormats = targetDecode;
       currentVideoQa.value = VideoQuality.fromCode(targetQuality);
       _setVideoHeight();
-      videoUrl = VideoUtils.getCdnUrl(firstVideo.playUrls);
+      final videos = VideoUtils.playbackUrls(firstVideo.playUrls);
+      videoUrl = videos.first;
 
-      AudioItem? firstAudio;
+      var audios = const <String>[];
       final audioList = dash.audio;
       if (audioList != null && audioList.isNotEmpty) {
-        firstAudio = VideoUtils.findTargetAudio(
+        final firstAudio = VideoUtils.findTargetAudio(
           audioList,
           plPlayerController.cacheAudioQa,
         );
-        audioUrl = VideoUtils.getCdnUrl(firstAudio.playUrls, isAudio: true);
+        audios = VideoUtils.playbackUrls(firstAudio.playUrls, isAudio: true);
         currentAudioQa = AudioQuality.fromCode(firstAudio.id);
       } else {
-        audioUrl = '';
+        currentAudioQa = null;
       }
+      audioUrl = audios.firstOrNull;
+      _backupLines = VideoUtils.backupPlaybackLines(videos, audios);
       await initPlayerIfNeeded(autoFullScreenFlag);
       if (deferQualitySupplement && !isClosed) {
         await _supplementVideoQualities();
@@ -1083,12 +1184,20 @@ class VideoDetailController extends GetxController
   final RxList<Subtitle> subtitles = RxList<Subtitle>();
   final Map<int, SubtitleData> vttSubtitles = {};
   late final vttSubtitlesIndex = (-1).obs;
+  final secondarySubtitleChoice = 0.obs;
+  final secondarySubtitle = Rxn<SubtitleTimeline>();
+  int _subtitleGeneration = 0;
+  int _primaryRequest = 0;
+  int _secondaryRequest = 0;
+
   Future<SubtitleData?> loadFileSubtitle({
     required String path,
     required String fileName,
+    int? cacheIndex,
   }) async {
-    SubtitleData? data;
-    final length = subtitles.length;
+    final generation = _subtitleGeneration;
+    final index = cacheIndex ?? subtitles.length;
+    final SubtitleData data;
     if (SubtitleUtils.isJson(fileName)) {
       final file = File(path);
       final stream = file.openRead().transform(utf8.decoder);
@@ -1103,59 +1212,120 @@ class VideoDetailController extends GetxController
         SubtitleUtils.json2Vtt,
         jsonDecode(sub)['body'],
       );
-      if (isClosed) return null;
+      if (isClosed || generation != _subtitleGeneration) return null;
       data = (isData: true, id: sub);
-      vttSubtitles[length] = data;
     } else {
       data = (isData: false, id: path);
-      vttSubtitles[length] = data;
     }
+    vttSubtitles[index] = data;
     return data;
   }
 
-  // 设定字幕轨道
-  Future<void> setSubtitle(int index) async {
+  Future<SubtitleData?> _subtitleData(int index) async {
+    if (vttSubtitles[index] case final data?) return data;
+    final raw = subtitles[index];
+    if (raw is LocalSubtitle) {
+      return loadFileSubtitle(
+        path: raw.path,
+        fileName: PathUtils.subtitleExt,
+        cacheIndex: index,
+      );
+    }
+    final generation = _subtitleGeneration;
+    final result = await VideoHttp.getSubtitles(raw.subtitleUrl!);
+    if (isClosed || generation != _subtitleGeneration || result == null) {
+      return null;
+    }
+    return vttSubtitles[index] = (isData: true, id: result);
+  }
+
+  Future<void> setSubtitle(int index, {int? secondaryChoice}) async {
+    final generation = _subtitleGeneration;
+    final request = ++_primaryRequest;
     if (index <= 0) {
+      ++_secondaryRequest;
+      secondarySubtitle.value = null;
       await plPlayerController.videoPlayerController?.setSubtitleTrack(.no());
-      vttSubtitlesIndex.value = index;
+      if (!isClosed &&
+          generation == _subtitleGeneration &&
+          request == _primaryRequest) {
+        vttSubtitlesIndex.value = index;
+      }
       return;
     }
 
-    var subtitle = vttSubtitles[index - 1];
-    if (subtitle == null) {
-      final rawSub = subtitles[index - 1];
-      if (rawSub is LocalSubtitle) {
-        subtitle = await loadFileSubtitle(
-          path: rawSub.path,
-          fileName: PathUtils.subtitleExt,
-        );
-      } else {
-        final result = await VideoHttp.getSubtitles(
-          subtitles[index - 1].subtitleUrl!,
-        );
-        if (!isClosed && result != null) {
-          subtitle = (isData: true, id: result);
-          vttSubtitles[index - 1] = subtitle;
-        } else {
-          return;
-        }
-      }
+    final subtitle = await _subtitleData(index - 1);
+    if (subtitle == null ||
+        isClosed ||
+        generation != _subtitleGeneration ||
+        request != _primaryRequest) {
+      return;
     }
-    if (subtitle == null) return;
-    await _setSub(index, subtitle);
-  }
-
-  Future<void> _setSub(int index, SubtitleData subtitle) async {
     final sub = subtitles[index - 1];
-
-    String subUri = subtitle.id;
-    if (subtitle.isData) {
-      subUri = 'memory://$subUri';
-    }
+    final subUri = subtitle.isData ? 'memory://${subtitle.id}' : subtitle.id;
     await plPlayerController.videoPlayerController?.setSubtitleTrack(
       SubtitleTrack(subUri, sub.lanDoc, sub.lan, uri: true),
     );
+    if (isClosed ||
+        generation != _subtitleGeneration ||
+        request != _primaryRequest) {
+      return;
+    }
     vttSubtitlesIndex.value = index;
+    await setSecondarySubtitle(
+      secondaryChoice ?? secondarySubtitleChoice.value,
+    );
+  }
+
+  bool supportsSecondarySubtitle(int index) {
+    final data = vttSubtitles[index];
+    if (data == null || data.isData) return true;
+    final path = data.id.toLowerCase();
+    return path.endsWith('.vtt') || path.endsWith('.srt');
+  }
+
+  Future<void> setSecondarySubtitle(int choice) async {
+    final generation = _subtitleGeneration;
+    final request = ++_secondaryRequest;
+    secondarySubtitleChoice.value = choice;
+    secondarySubtitle.value = null;
+    final index = DualSubtitle.secondaryIndex(
+      vttSubtitlesIndex.value,
+      choice,
+      [for (final sub in subtitles) sub.lan],
+    );
+    if (index == 0 || !supportsSecondarySubtitle(index - 1)) return;
+    final data = await _subtitleData(index - 1);
+    if (isClosed ||
+        generation != _subtitleGeneration ||
+        request != _secondaryRequest) {
+      return;
+    }
+    if (data == null) {
+      SmartDialog.showToast('无法加载副字幕');
+      return;
+    }
+    try {
+      final source = data.isData ? data.id : await File(data.id).readAsString();
+      final timeline = await compute(SubtitleTimeline.parse, source);
+      if (isClosed ||
+          generation != _subtitleGeneration ||
+          request != _secondaryRequest) {
+        return;
+      }
+      if (timeline.isEmpty) {
+        SmartDialog.showToast('副字幕没有可显示的内容');
+      } else {
+        secondarySubtitle.value = timeline;
+      }
+    } on FileSystemException catch (error, stack) {
+      Utils.reportError(error, stack);
+      if (!isClosed &&
+          generation == _subtitleGeneration &&
+          request == _secondaryRequest) {
+        SmartDialog.showToast('无法读取副字幕文件');
+      }
+    }
   }
 
   // interactive video
@@ -1189,6 +1359,7 @@ class VideoDetailController extends GetxController
   late bool continuePlayingPart = Pref.continuePlayingPart;
 
   Future<void> _queryPlayInfo() async {
+    final subtitleGeneration = _subtitleGeneration;
     vttSubtitles.clear();
     vttSubtitlesIndex.value = 0;
     if (plPlayerController.showViewPoints) {
@@ -1200,6 +1371,7 @@ class VideoDetailController extends GetxController
       seasonId: seasonId,
       epId: epId,
     );
+    if (isClosed || subtitleGeneration != _subtitleGeneration) return;
     if (res case Success(:final response)) {
       // interactive video
       if (isUgc && graphVersion == null) {
@@ -1243,6 +1415,7 @@ class VideoDetailController extends GetxController
         _setSubtitle(sub);
       } else if (!Accounts.main.isLogin) {
         final res = await DmGrpc.dmView(aid, cid.value);
+        if (isClosed || subtitleGeneration != _subtitleGeneration) return;
         if (res case Success(:final response)) {
           if (DmGrpc.dmViewToSubtitle(response) case final sub?
               when (sub.isNotEmpty)) {
@@ -1256,6 +1429,7 @@ class VideoDetailController extends GetxController
   }
 
   Future<void> _setSubtitle(List<Subtitle> sub) async {
+    final generation = _subtitleGeneration;
     subtitles.value = sub;
     final idx = switch (Pref.subtitlePreferenceV2) {
       .off => 0,
@@ -1268,7 +1442,7 @@ class VideoDetailController extends GetxController
             ? 1
             : 0,
     };
-    await setSubtitle(idx);
+    if (!isClosed && generation == _subtitleGeneration) await setSubtitle(idx);
   }
 
   void updateMediaListHistory(int aid) {
@@ -1334,11 +1508,15 @@ class VideoDetailController extends GetxController
     defaultST = null;
     videoUrl = null;
     audioUrl = null;
+    _backupLines = const [];
 
     // danmaku
     savedDanmaku = null;
 
     // subtitle
+    ++_subtitleGeneration;
+    if (secondarySubtitleChoice.value > 0) secondarySubtitleChoice.value = 0;
+    secondarySubtitle.value = null;
     subtitles.clear();
     vttSubtitlesIndex.value = -1;
     vttSubtitles.clear();
@@ -1621,6 +1799,7 @@ class VideoDetailController extends GetxController
               Get.back();
               this.videoUrl = videoUrl;
               this.audioUrl = audioUrl;
+              _backupLines = const [];
               playerInit();
             },
             child: const Text('确定'),
@@ -1632,46 +1811,94 @@ class VideoDetailController extends GetxController
 
   @pragma('vm:notify-debugger-on-exception')
   Future<void> onCast() async {
-    SmartDialog.showLoading();
-    final res = await VideoHttp.tvPlayUrl(
-      cid: cid.value,
-      objectId: epId ?? aid,
-      playurlType: epId != null ? 2 : 1,
-      qn: currentVideoQa.value?.code,
-    );
-    SmartDialog.dismiss();
-    if (res case Success(:final response)) {
-      final first = response.durl?.firstOrNull;
-      if (first == null || first.playUrls.isEmpty) {
-        SmartDialog.showToast('不支持投屏');
-        return;
-      }
-      final url = VideoUtils.getCdnUrl(first.playUrls);
-
-      String? title;
-      try {
-        if (isUgc) {
-          title = Get.find<UgcIntroController>(
-            tag: heroTag,
-          ).videoDetail.value.title;
-        } else {
-          title = Get.find<PgcIntroController>(
-            tag: heroTag,
-          ).videoDetail.value.title;
+    final currentCid = cid.value;
+    final currentQuality = currentVideoQa.value?.code;
+    final currentEp = epId;
+    final currentAid = aid;
+    final episodes = <int, ({String label, int? epId})>{};
+    final String castTitle;
+    if (isUgc) {
+      final detail = Get.find<UgcIntroController>(tag: heroTag)
+          .videoDetail
+          .value;
+      castTitle = detail.title ?? '投屏视频';
+      for (final part in detail.pages ?? const []) {
+        if (part.cid case final id?) {
+          episodes[id] = (label: part.part ?? '第 ${part.page} 集', epId: null);
         }
-      } catch (_) {}
-      if (kDebugMode) {
-        debugPrint(title);
       }
-      Get.toNamed(
-        '/dlna',
-        parameters: {
-          'url': url,
-          'title': ?title,
-        },
-      );
     } else {
-      res.toast();
+      final intro = Get.find<PgcIntroController>(tag: heroTag);
+      castTitle = intro.videoDetail.value.title ?? '投屏视频';
+      for (final episode in intro.episodes) {
+        if (episode.cid case final id?
+            when (episode.epId ?? episode.id) != null) {
+          episodes[id] = (
+            label:
+                episode.showTitle ??
+                episode.title ??
+                '第 ${episodes.length + 1} 集',
+            epId: episode.epId ?? episode.id,
+          );
+        }
+      }
     }
+    final qualities = [
+      for (final code in (data.acceptQuality ?? const <int>[]).toSet())
+        (
+          id: code,
+          label: VideoQuality.fromFormat(code, data.supportFormats).desc,
+        ),
+    ];
+
+    Future<DlnaMedia?> resolve(int? id, int? quality) async {
+      final target = id ?? currentCid;
+      final episode = target == currentCid ? currentEp : episodes[target]?.epId;
+      final res = await VideoHttp.tvPlayUrl(
+        cid: target,
+        objectId: episode ?? currentAid,
+        playurlType: episode != null ? 2 : 1,
+        qn: quality,
+      );
+      if (res case Success(:final response)) {
+        final urls = response.durl?.firstOrNull?.playUrls;
+        if (urls != null && urls.isNotEmpty) {
+          return (
+            url: VideoUtils.getCdnUrl(urls),
+            title: target == currentCid ? castTitle : episodes[target]!.label,
+          );
+        }
+      } else {
+        res.toast();
+      }
+      return null;
+    }
+
+    SmartDialog.showLoading();
+    final DlnaMedia? media;
+    try {
+      media = await resolve(currentCid, currentQuality);
+    } finally {
+      SmartDialog.dismiss();
+    }
+    if (isClosed) return;
+    if (media == null) {
+      SmartDialog.showToast('暂无可投屏地址');
+      return;
+    }
+    Get.toNamed(
+      '/dlna',
+      arguments: DlnaCastRequest(
+        media: media,
+        episode: currentCid,
+        quality: currentQuality,
+        episodes: [
+          for (final entry in episodes.entries)
+            (id: entry.key, label: entry.value.label),
+        ],
+        qualities: qualities,
+        resolve: resolve,
+      ),
+    );
   }
 }

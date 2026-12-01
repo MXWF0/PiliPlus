@@ -1,0 +1,189 @@
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:PiliPlus/common/widgets/advanced_materials.dart';
+import 'package:PiliPlus/common/widgets/scroll_under_toolbar.dart';
+import 'package:PiliPlus/mx/appearance/main_wallpaper.dart';
+import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/storage_key.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hive_ce/hive.dart';
+import 'package:material_ui/material_ui.dart';
+
+Future<Uint8List> _imageBytes(int width, int height, ui.Color color) async {
+  final recorder = ui.PictureRecorder();
+  ui.Canvas(recorder).drawColor(color, .src);
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(width, height);
+  final bytes = (await image.toByteData(format: .png))!.buffer.asUint8List();
+  image.dispose();
+  picture.dispose();
+  return bytes;
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory settingsDirectory;
+  setUpAll(() async {
+    settingsDirectory = await Directory.systemTemp.createTemp('pili-toolbar-');
+    GStorage.setting = await Hive.openBox('setting', bytes: Uint8List(0));
+  });
+  tearDownAll(() async {
+    await Hive.close();
+    await settingsDirectory.delete(recursive: true);
+  });
+
+  testWidgets('wallpaper uses the acrylic tint without adding a filter', (
+    tester,
+  ) async {
+    // The file lifecycle and decoding are covered by the persistence tests.
+    final file = File('${settingsDirectory.path}/example.png');
+    for (final brightness in Brightness.values) {
+      final scheme = ColorScheme.fromSeed(
+        seedColor: Colors.blue,
+        brightness: brightness,
+      );
+      for (final enabled in [false, true]) {
+        await tester.runAsync(
+          () => GStorage.setting.put(SettingBoxKey.advancedMaterials, enabled),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            themeAnimationDuration: Duration.zero,
+            theme: ThemeData(
+              colorScheme: scheme,
+              extensions: [AdvancedMaterials.theme(scheme)],
+            ),
+            home: MainWallpaperImage(file: file),
+          ),
+        );
+        expect(
+          tester.widget<Image>(find.byType(Image)).color,
+          (enabled ? AdvancedMaterials.tint(scheme) : scheme.surface)
+              .withValues(alpha: .8),
+        );
+        expect(find.byType(BackdropFilter), findsNothing);
+      }
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('toolbar at rest lets the selected wallpaper show through', (
+    tester,
+  ) async {
+    final controller = TabController(length: 1, vsync: tester);
+    addTearDown(controller.dispose);
+    final wall = ValueNotifier(false);
+    addTearDown(wall.dispose);
+    const surface = Color(0xff123456);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(
+          colorScheme: const ColorScheme.light(surface: surface),
+        ),
+        home: ValueListenableBuilder(
+          valueListenable: wall,
+          builder: (_, visible, child) =>
+              ToolbarWallpaper(visible: visible, child: child!),
+          child: ScrollUnderToolbar(
+            extent: 48,
+            controller: controller,
+            pages: const [SizedBox()],
+            underlaps: const {0},
+            leadingSpaces: const {},
+            toolbar: const SizedBox(),
+          ),
+        ),
+      ),
+    );
+    Color backing() => tester
+        .widget<ColoredBox>(
+          find.descendant(
+            of: find.byType(ScrollUnderToolbar),
+            matching: find.byType(ColoredBox),
+          ),
+        )
+        .color;
+    expect(backing(), surface);
+    wall.value = true;
+    await tester.pump();
+    expect(backing(), Colors.transparent);
+    wall.value = false;
+    await tester.pump();
+    expect(backing(), surface);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test(
+    'serializes replace and remove with a missing parent directory',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'pili-wallpaper-',
+      );
+      addTearDown(() => directory.delete(recursive: true));
+      final nested = Directory('${directory.path}/nested');
+      final wallpaper = MainWallpaper(nested);
+      await wallpaper.remove();
+
+      final first = await _imageBytes(2, 1, const ui.Color(0xffb86c38));
+      final last = await _imageBytes(1, 2, const ui.Color(0xff148068));
+      await Future.wait([
+        wallpaper.replace(first),
+        wallpaper.remove(),
+        wallpaper.replace(last),
+      ]);
+
+      final codec = await ui.instantiateImageCodec(
+        await wallpaper.selected.value!.readAsBytes(),
+      );
+      final frame = await codec.getNextFrame();
+      expect((frame.image.width, frame.image.height), (1, 2));
+      frame.image.dispose();
+      codec.dispose();
+      expect(await nested.list().length, 1);
+      await wallpaper.selected.value!.delete();
+      await wallpaper.remove();
+      expect(wallpaper.selected.value, isNull);
+    },
+  );
+
+  test('imports, replaces and removes a persistent bounded image', () async {
+    final directory = await Directory.systemTemp.createTemp('pili-wallpaper-');
+    addTearDown(() => directory.delete(recursive: true));
+    final wallpaper = MainWallpaper(directory);
+    expect(wallpaper.selected.value, isNull);
+
+    await wallpaper.replace(
+      await _imageBytes(2400, 800, const ui.Color(0xffb86c38)),
+    );
+    final first = wallpaper.selected.value!;
+    final firstBytes = await first.readAsBytes();
+    final codec = await ui.instantiateImageCodec(firstBytes);
+    final frame = await codec.getNextFrame();
+    expect((frame.image.width, frame.image.height), (1920, 640));
+    frame.image.dispose();
+    codec.dispose();
+    expect(MainWallpaper(directory).selected.value?.path, first.path);
+
+    await expectLater(
+      wallpaper.replace(Uint8List.fromList([0, 1, 2])),
+      throwsFormatException,
+    );
+    expect(wallpaper.selected.value, same(first));
+    expect(await first.readAsBytes(), firstBytes);
+
+    await wallpaper.replace(
+      await _imageBytes(800, 2400, const ui.Color(0xff148068)),
+    );
+    final next = wallpaper.selected.value!;
+    expect(next, isNot(same(first)));
+    expect(await next.readAsBytes(), isNot(firstBytes));
+    expect(await directory.list().length, 1);
+
+    await wallpaper.remove();
+    expect(wallpaper.selected.value, isNull);
+    expect(MainWallpaper(directory).selected.value, isNull);
+    expect(await directory.list().isEmpty, isTrue);
+  });
+}

@@ -1,9 +1,15 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/common/widgets/advanced_materials.dart';
+import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
+import 'package:PiliPlus/common/widgets/scroll_under_toolbar.dart';
 import 'package:PiliPlus/http/api.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/models/common/account_type.dart';
+import 'package:PiliPlus/mx/design/mx_floating_island.dart';
+import 'package:PiliPlus/mx/design/mx_progressive_app_bar.dart';
 import 'package:PiliPlus/pages/home/controller.dart';
 import 'package:PiliPlus/pages/home/view.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
@@ -21,6 +27,7 @@ import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _Home extends HomeController {
@@ -44,7 +51,7 @@ class _Home extends HomeController {
 class _Main extends MainController {
   @override
   // ignore: must_call_super
-  void onInit() => controller = PageController();
+  void onInit() {}
 }
 
 void main() {
@@ -52,7 +59,7 @@ void main() {
   late Directory directory;
   final pending = <String, (RequestOptions, RequestInterceptorHandler)>{};
   const history = '本地历史词条';
-  final searchBar = find.byIcon(Icons.search_outlined);
+  final searchBar = find.byIcon(MdiIcons.magnify);
   final field = find.byType(TextField);
 
   setUpAll(() async {
@@ -113,6 +120,9 @@ void main() {
     WidgetTester tester, {
     bool reduceMotion = false,
     GlobalKey? frameKey,
+    ThemeData? theme,
+    bool wallpaper = false,
+    bool syncBars = false,
   }) async {
     tester.view
       ..physicalSize = const Size(450, 800)
@@ -124,9 +134,14 @@ void main() {
       ..put(AccountService())
       ..put<MainController>(_Main())
       ..put<HomeController>(_Home());
+    if (syncBars) {
+      Get.find<MainController>().barOffset = 0.0.obs;
+      Get.find<HomeController>().hideTopBar = true;
+    }
     LayeredPageTransitions.install();
     await tester.pumpWidget(
       GetMaterialApp(
+        theme: theme,
         builder: (context, child) => RepaintBoundary(
           key: frameKey,
           child: MediaQuery(
@@ -138,7 +153,10 @@ void main() {
         getPages: [
           GetPage(
             name: '/',
-            page: () => const Material(child: HomePage()),
+            page: () => ToolbarWallpaper(
+              visible: wallpaper,
+              child: const Material(child: HomePage()),
+            ),
           ),
           GetPage(name: '/search', page: () => const SearchPage()),
           GetPage(name: '/loginPage', page: () => const Text('登录路由')),
@@ -155,6 +173,123 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('home toolbar tracks drag and animates settling and reversal', (
+    tester,
+  ) async {
+    await start(tester, syncBars: true);
+    final main = Get.find<MainController>();
+    double extent() => tester
+        .widget<ScrollUnderToolbar>(
+          find.byType(ScrollUnderToolbar),
+        )
+        .extent;
+    final expanded = extent();
+    final collapsed = expanded - Style.topBarHeight;
+    main.barOffset!.value = 16;
+    await tester.pump();
+    expect(extent(), expanded - 16);
+    main
+      ..bottomBarSettling.value = true
+      ..barOffset!.value = Style.topBarHeight;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 90));
+    final midway = extent();
+    expect(midway, inExclusiveRange(collapsed, expanded - 16));
+    main.barOffset!.value = 0;
+    await tester.pump();
+    expect(extent(), closeTo(midway, .001));
+    await tester.pumpAndSettle();
+    expect(extent(), expanded);
+  });
+
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'expanded home toolbar keeps glass and readable search in $brightness',
+      (
+        tester,
+      ) async {
+        final colors = ColorScheme.fromSeed(
+          seedColor: Colors.green,
+          brightness: brightness,
+        );
+        await start(
+          tester,
+          wallpaper: true,
+          theme: ThemeData.from(colorScheme: colors).copyWith(
+            extensions: [AdvancedMaterials.theme(colors, enabled: true)],
+          ),
+        );
+        final blur = find.byType(MxContinuousBlurStack);
+        final backdrop = tester.widget<MxContinuousBlurStack>(blur);
+        expect(backdrop.progress, 1);
+        expect(backdrop.featherExtent, 12);
+        final toolbar = tester.widget<ScrollUnderToolbar>(
+          find.byType(ScrollUnderToolbar),
+        );
+        expect(tester.getSize(blur).height, toolbar.extent);
+        final gradient =
+            ((backdrop.overlay as DecoratedBox).decoration as BoxDecoration)
+                    .gradient!
+                as LinearGradient;
+        expect(
+          gradient.stops![1],
+          closeTo(1 - backdrop.featherExtent / toolbar.extent, 1e-6),
+        );
+        expect(gradient.colors.last.a, 0);
+        expect(find.byType(BackdropFilter), findsOneWidget);
+        final capsule = tester
+            .element(searchBar)
+            .findAncestorWidgetOfExactType<Material>()!
+            .color!;
+        expect(capsule.a, lessThan(1));
+        final fill = Color.alphaBlend(
+          capsule,
+          colors.surface,
+        ).computeLuminance();
+        final label = tester
+            .widget<Text>(find.text('搜索视频、UP主'))
+            .style!
+            .color!
+            .computeLuminance();
+        expect(
+          brightness == Brightness.dark
+              ? (label + .05) / (fill + .05)
+              : (fill + .05) / (label + .05),
+          greaterThanOrEqualTo(4.5),
+        );
+      },
+    );
+  }
+
+  testWidgets('home controls align at 40 dp with 48 dp action targets', (
+    tester,
+  ) async {
+    await start(tester);
+    tester.view.physicalSize = const Size(320, 800);
+    Get.find<MainController>()
+      ..msgBadgeMode = .number
+      ..msgUnReadCount.value = '5'
+      ..accountService.isLogin.value = true;
+    await tester.pumpAndSettle();
+
+    Finder surface(Finder child) => find.byWidget(
+      tester.element(child).findAncestorWidgetOfExactType<Material>()!,
+    );
+    final search = surface(searchBar);
+    final bell = surface(find.byIcon(Icons.notifications_none));
+    final avatar = surface(find.byType(NetworkImgLayer));
+    final rowY = tester.getCenter(search).dy;
+    expect(tester.getSize(search).height, 40);
+    for (final control in [bell, avatar]) {
+      expect(tester.getSize(control), const Size.square(40));
+      expect(tester.getCenter(control).dy, rowY);
+    }
+    expect(tester.getSize(find.byTooltip('消息')), const Size.square(48));
+    expect(tester.getSize(find.bySemanticsLabel('我的')), const Size.square(48));
+    expect(find.text('5'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'avatar opens login or the live main UID, with no duplicate push',
@@ -187,16 +322,34 @@ void main() {
   );
 
   testWidgets(
-    'home search reverses during entry and focuses only when expanded',
+    'home search focuses during entry and remains continuous with the keyboard',
     (tester) async {
       await start(tester);
       final source = tester.getRect(searchBar);
       await tester.tap(searchBar);
       await tester.pump();
+      expect(find.byType(TextField, skipOffstage: false), findsOneWidget);
+      final results = find.descendant(
+        of: find.byType(SearchPage, skipOffstage: false),
+        matching: find.byType(CustomScrollView, skipOffstage: false),
+        skipOffstage: false,
+      );
+      expect(results, findsNothing);
       await tester.pump();
+      expect(results, findsOneWidget);
       final route = ModalRoute.of(tester.element(field))!;
       expect(route.settings.arguments, isA<SearchExpansion>());
-      expect(route.transitionDuration, const Duration(milliseconds: 300));
+      expect(route.transitionDuration, const Duration(milliseconds: 280));
+      expect(
+        route.reverseTransitionDuration,
+        const Duration(milliseconds: 230),
+      );
+      expect(route.animation!.isCompleted, isFalse);
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+      expect(
+        find.ancestor(of: searchBar, matching: find.byType(ImageFiltered)),
+        findsNothing,
+      );
       expect(
         (route.settings.arguments as SearchExpansion).viewport,
         const Size(450, 800),
@@ -209,24 +362,37 @@ void main() {
           .clipper!
           .getClip(const Size(450, 800));
       expect(bounds().outerRect.contains(source.center), isTrue);
-      expect(bounds().outerRect.height, 44);
-      expect(bounds().tlRadiusX, 22);
+      expect(bounds().outerRect.height, 40);
+      expect(bounds().tlRadiusX, 20);
       expect(tester.getRect(searchBar), source);
       final originalPanel = bounds();
-      await tester.pump(const Duration(milliseconds: 45));
-      expect(bounds().bottom, closeTo(originalPanel.bottom, .001));
-      expect(bounds().width, greaterThan(originalPanel.width));
       await tester.pump(const Duration(milliseconds: 30));
-      final centeredPanel = bounds();
-      expect(centeredPanel.center.dx, closeTo(225, .001));
-      expect(centeredPanel.top, closeTo(originalPanel.top, 1));
-      expect(centeredPanel.bottom, greaterThan(originalPanel.bottom));
-      await tester.pump(const Duration(milliseconds: 65));
-      expect(bounds().center.dx, closeTo(225, .001));
-      expect(bounds().left, greaterThanOrEqualTo(0));
-      expect(bounds().right, lessThanOrEqualTo(450));
-      expect(bounds().bottom, greaterThan(centeredPanel.bottom));
-      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isFalse);
+      final step1 = bounds();
+      expect(step1.left, lessThan(originalPanel.left));
+      expect(step1.top, originalPanel.top);
+      expect(step1.right, greaterThan(originalPanel.right));
+      expect(step1.bottom, originalPanel.bottom);
+      await tester.pump(const Duration(milliseconds: 30));
+      final step2 = bounds();
+      expect(step2.left, lessThan(step1.left));
+      expect(step2.top, step1.top);
+      expect(step2.right, greaterThan(step1.right));
+      expect(step2.bottom, greaterThan(step1.bottom));
+      expect(step2.outerRect.contains(source.center), isTrue);
+      await tester.pump(const Duration(milliseconds: 40));
+      final step3 = bounds();
+      expect(step3.left, greaterThanOrEqualTo(0));
+      expect(step3.right, lessThanOrEqualTo(450));
+      expect(step3.top, lessThan(step2.top));
+      expect(step3.bottom, greaterThan(step2.bottom));
+      expect(step3.tlRadiusX, lessThan(originalPanel.tlRadiusX));
+      final beforeInsets = bounds();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 250);
+      await tester.pump();
+      expect(bounds(), beforeInsets);
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 120);
+      await tester.pump();
       await tester.tapAt(source.center);
       final midway = bounds();
       await tester.binding.handlePopRoute();
@@ -235,6 +401,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(field, findsNothing);
       expect(tester.testTextInput.isVisible, isFalse);
+      tester.view.resetViewInsets();
       respond(Api.searchTrending, {'code': -1, 'message': '测试超时'});
       respond(Api.searchRecommend, {'code': -1, 'message': '测试超时'});
       await tester.pump();
@@ -242,8 +409,41 @@ void main() {
       await tester.tap(searchBar);
       await tester.pump();
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 299));
-      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isFalse);
+      await tester.pump(const Duration(milliseconds: 238));
+      final entering = ModalRoute.of(tester.element(field))!;
+      final expansion = entering.settings.arguments! as SearchExpansion;
+      final iconFades = find.ancestor(
+        of: find.byKey(expansion.submitIconKey),
+        matching: find.byType(FadeTransition),
+      );
+      expect(
+        tester
+            .widgetList<FadeTransition>(iconFades)
+            .map((fade) => fade.opacity.value),
+        contains(0.0),
+      );
+      final fieldFades = find.ancestor(
+        of: field,
+        matching: find.byType(FadeTransition),
+      );
+      expect(
+        tester
+            .widgetList<FadeTransition>(fieldFades)
+            .map((fade) => fade.opacity.value),
+        contains(0.0),
+      );
+      await tester.pump(const Duration(milliseconds: 41));
+      expect(
+        tester
+            .widgetList<FadeTransition>(fieldFades)
+            .map((fade) => fade.opacity.value),
+        everyElement(1.0),
+      );
+      expect(
+        ModalRoute.of(tester.element(field))!.animation!.isCompleted,
+        isFalse,
+      );
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
       expect(
@@ -252,14 +452,10 @@ void main() {
       );
       tester.view.viewInsets = const FakeViewPadding(bottom: 250);
       await tester.pump();
-      await tester.binding.handlePopRoute();
-      await tester.pump();
-      expect(field, findsOneWidget);
-      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isFalse);
-      tester.view.resetViewInsets();
-      await tester.pump();
-      await tester.binding.handlePopRoute();
+      await tester.tap(find.byType(MxBackIsland));
       await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      expect(tester.testTextInput.isVisible, isFalse);
       expect(searchBar, findsOneWidget);
     },
   );
@@ -299,9 +495,55 @@ void main() {
     expect(find.text('稍后到达的热搜'), findsOneWidget);
   });
 
+  testWidgets('submitted search folds back into the home search bar', (
+    tester,
+  ) async {
+    await tester.runAsync(
+      () => GStorage.setting.putAll({
+        SettingBoxKey.coverPageTransition: true,
+        SettingBoxKey.recordSearchHistory: false,
+      }),
+    );
+    await start(tester);
+    final source = tester.getRect(searchBar);
+    await tester.tap(searchBar);
+    await tester.pumpAndSettle();
+
+    const keyword = '搜索转场回归';
+    await tester.enterText(field, keyword);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(find.text('结果 $keyword'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller!.text, keyword);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    final clip = find.ancestor(
+      of: field,
+      matching: find.byWidgetPredicate(
+        (w) => w is ClipRRect && w.clipper != null,
+      ),
+    );
+    expect(clip, findsOneWidget);
+    final bounds = tester
+        .widget<ClipRRect>(clip)
+        .clipper!
+        .getClip(
+          const Size(450, 800),
+        );
+    expect(bounds.bottom, lessThan(800));
+    expect(bounds.contains(source.center), isTrue);
+    await tester.pumpAndSettle();
+    expect(field, findsNothing);
+    expect(tester.getRect(searchBar), source);
+  });
+
   for (final advanced in [true, false]) {
     testWidgets(
-      'search underlay releases effects at both ends, advanced=$advanced',
+      'search underlay only dims during transition, advanced=$advanced',
       (tester) async {
         await tester.runAsync(
           () => GStorage.setting.put(SettingBoxKey.advancedMaterials, advanced),
@@ -310,34 +552,30 @@ void main() {
         await tester.tap(searchBar);
         await tester.pump();
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pump(const Duration(milliseconds: 100));
         final filters = find.byType(ImageFiltered, skipOffstage: false);
         final dim = find.byWidgetPredicate(
           (widget) =>
               widget is ColoredBox &&
-              widget.color == Colors.black.withValues(alpha: .04),
+              widget.color.r == 0 &&
+              widget.color.g == 0 &&
+              widget.color.b == 0 &&
+              widget.color.a > 0 &&
+              widget.color.a <= 0.06,
           skipOffstage: false,
         );
-        expect(tester.widget<ImageFiltered>(filters).enabled, advanced);
+        expect(filters, findsNothing);
         expect(dim, findsOneWidget);
-        expect(find.ancestor(of: field, matching: filters), findsNothing);
-        final midway = tester.widget<ImageFiltered>(filters).imageFilter;
         await tester.binding.handlePopRoute();
         await tester.pump();
-        expect(tester.widget<ImageFiltered>(filters).imageFilter, midway);
+        expect(dim, findsOneWidget);
         await tester.pumpAndSettle();
-        expect(
-          tester.widgetList<ImageFiltered>(filters).any((item) => item.enabled),
-          isFalse,
-        );
+        expect(filters, findsNothing);
         expect(dim, findsNothing);
         await tester.tap(searchBar);
         await tester.pumpAndSettle();
         expect(field, findsOneWidget);
-        expect(
-          tester.widgetList<ImageFiltered>(filters).any((item) => item.enabled),
-          isFalse,
-        );
+        expect(filters, findsNothing);
       },
     );
   }

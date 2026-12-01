@@ -81,6 +81,9 @@ class AudioController extends GetxController
   final RxInt duration = RxInt(0);
 
   late final AnimationController animController;
+  late final AppLifecycleListener _lifecycle;
+  bool _showPlaybackUi = true;
+  int? _lastPositionSecond;
 
   List<StreamSubscription>? _subscriptions;
 
@@ -205,6 +208,19 @@ class AudioController extends GetxController
     animController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 200),
+    );
+    _lifecycle = AppLifecycleListener(
+      onHide: () {
+        _showPlaybackUi = false;
+        animController.stop();
+      },
+      onShow: () {
+        _showPlaybackUi = true;
+        if (!isDragging && player != null) {
+          position.value = player!.state.position.inSeconds;
+        }
+        animController.value = _playerStatus.isPlaying ? 1 : 0;
+      },
     );
 
     if (shutdownTimerService.isActive) {
@@ -376,6 +392,7 @@ class AudioController extends GetxController
   }) async {
     await _initPlayerIfNeeded();
     if (player == null) return;
+    _lastPositionSecond = null;
     player!.setMediaHeader(
       userAgent: ua,
       // mpv cannot clear referer option
@@ -410,6 +427,7 @@ class AudioController extends GetxController
         options: {
           if (Platform.isAndroid) 'ao': Pref.audioOutput,
           ...Pref.initBuffer(),
+          'vid': 'no',
         },
       ),
     );
@@ -428,12 +446,15 @@ class AudioController extends GetxController
       stream.position.listen((position) {
         if (isDragging) return;
         final seconds = position.inSeconds;
-        if (seconds != this.position.value) {
+        if (seconds != _lastPositionSecond) {
+          _lastPositionSecond = seconds;
           if (seconds == 0 && _playerStatus.isPlaying) {
             _updatePlaybackState(position: position);
           }
-          this.position.value = seconds;
           _videoDetailController?.playedTime = position;
+        }
+        if (_showPlaybackUi && seconds != this.position.value) {
+          this.position.value = seconds;
         }
       }),
       stream.duration.listen((duration) {
@@ -441,12 +462,12 @@ class AudioController extends GetxController
       }),
       stream.playing.listen((playing) {
         if (playing) {
-          animController.forward();
+          if (_showPlaybackUi) animController.forward();
           _playerStatus = .playing;
           _stopStatusTimer();
           _updatePlaybackState();
         } else {
-          animController.reverse();
+          if (_showPlaybackUi) animController.reverse();
           _playerStatus = .paused;
           _startStatusTimer();
         }
@@ -832,6 +853,7 @@ class AudioController extends GetxController
 
   @override
   void onClose() {
+    _lifecycle.dispose();
     _stopStatusTimer();
     shutdownTimerService
       ..onPause = null

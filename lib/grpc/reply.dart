@@ -9,7 +9,7 @@ import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:fixnum/fixnum.dart';
 
 abstract final class ReplyGrpc {
-  static bool antiGoodsReply = Pref.antiGoodsReply;
+  static bool get antiGoodsReply => Pref.antiGoodsReply;
   static var blockAtOnlyReply = Pref.blockAtOnlyReply;
   static var blockReplyAtCount = Pref.blockReplyAtCount;
   static RegExp replyRegExp = RegExp(

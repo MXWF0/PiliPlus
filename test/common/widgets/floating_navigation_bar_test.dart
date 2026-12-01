@@ -96,7 +96,7 @@ void main() {
   );
 
   testWidgets(
-    'adjacent and cross-item moves translate without selecting intermediate pages',
+    'front edge leads and overshoots while the trailing edge catches up',
     (tester) async {
       await showBar(tester);
       final initial = indicator(tester);
@@ -105,19 +105,34 @@ void main() {
       expect(selected.value, 1);
       expect(find.byIcon(Icons.circle), findsOneWidget);
       expect(indicator(tester), initial);
-      await tester.pump(const Duration(milliseconds: 140));
+      await tester.pump(const Duration(milliseconds: 35));
+      expect(indicator(tester).right, greaterThan(initial.right));
+      expect(indicator(tester).left, closeTo(initial.left, .001));
+      await tester.pump(const Duration(milliseconds: 145));
+      final right = target(tester, '动态') + initial.width / 2;
       expect(
-        indicator(tester).center.dx,
-        closeTo(initial.center.dx + 84 * Curves.decelerate.transform(.5), .01),
+        indicator(tester).right,
+        inExclusiveRange(right, right + 3.01),
       );
-      expect(indicator(tester).size, initial.size);
+      expect(indicator(tester).left, lessThan(right - initial.width));
+      expect(indicator(tester).height, initial.height);
       await tester.pumpAndSettle();
       expect(indicator(tester).center.dx, closeTo(target(tester, '动态'), .001));
+      expect(indicator(tester).size, initial.size);
       await tester.tap(find.text('我的'));
       await tester.pumpAndSettle();
       expect(taps, [1, 3]);
       expect(indicator(tester).center.dx, closeTo(target(tester, '我的'), .001));
       expect(find.byType(NavigationIndicator), findsOneWidget);
+
+      final farRight = indicator(tester);
+      await tester.tap(find.text('会员购'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 35));
+      expect(indicator(tester).left, lessThan(farRight.left));
+      expect(indicator(tester).right, closeTo(farRight.right, .001));
+      await tester.pumpAndSettle();
+      expect(indicator(tester).center.dx, closeTo(target(tester, '会员购'), .001));
     },
   );
 
@@ -227,14 +242,7 @@ void main() {
       await tester.tap(find.text('我的'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 140));
-      final distance = target(tester, '我的') - target(tester, '首页');
-      expect(
-        indicator(tester).center.dx,
-        closeTo(
-          initial.center.dx + distance * Curves.decelerate.transform(.5),
-          .01,
-        ),
-      );
+      expect(indicator(tester).width, inExclusiveRange(86, 121));
       await tester.pumpAndSettle();
       expect(indicator(tester).center.dx, closeTo(target(tester, '我的'), .001));
     },

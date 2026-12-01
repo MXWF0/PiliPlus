@@ -7,6 +7,7 @@ import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:native_device_orientation/native_device_orientation.dart';
 
@@ -30,6 +31,21 @@ void main() {
   tearDownAll(() async {
     await Hive.close();
     await directory.delete(recursive: true);
+  });
+  test('rebinds listening state when switching video and live pages', () {
+    final player = PlPlayerController.forTesting();
+    final listening = true.obs, live = false.obs, nextVideo = false.obs;
+    player.usePlaybackMode(isLive: false, onlyPlayAudio: listening);
+    expect(player.onlyPlayAudio.value, isTrue);
+    player.usePlaybackMode(isLive: true, onlyPlayAudio: live);
+    expect(player.onlyPlayAudio.value, isFalse);
+    player.onlyPlayAudio.value = true;
+    player.usePlaybackMode(isLive: false, onlyPlayAudio: nextVideo);
+    expect(player.onlyPlayAudio.value, isFalse);
+    player.usePlaybackMode(isLive: false, onlyPlayAudio: listening);
+    expect(player.onlyPlayAudio, same(listening));
+    expect(player.onlyPlayAudio.value, isTrue);
+    expect(live.value, isTrue);
   });
   test(
     'locked controls reject all sensor directions; unlock resumes rotation',

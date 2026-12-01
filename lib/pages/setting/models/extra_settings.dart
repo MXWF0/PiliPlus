@@ -13,9 +13,11 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/sponsor_block/skip_type.dart';
 import 'package:PiliPlus/pages/common/slide/common_slide_page.dart';
 import 'package:PiliPlus/pages/home/controller.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
 import 'package:PiliPlus/pages/setting/widgets/slider_dialog.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
+import 'package:PiliPlus/mx/download/download_settings.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/desktop/window_controller.dart';
@@ -86,7 +88,6 @@ List<SettingsModel> get extraSettings => [
     title: '禁用 SSL 证书验证',
     subtitle: '谨慎开启，禁用容易受到中间人攻击',
     leading: Icon(Icons.security),
-    needReboot: true,
     setKey: SettingBoxKey.badCertificateCallback,
   ),
   const SwitchModel(
@@ -114,7 +115,6 @@ List<SettingsModel> get extraSettings => [
     leading: Icon(Icons.local_fire_department_outlined),
     setKey: SettingBoxKey.showHotRcmd,
     defaultVal: false,
-    needReboot: true,
   ),
   const SwitchModel(
     title: '搜索建议',
@@ -148,7 +148,6 @@ List<SettingsModel> get extraSettings => [
     leading: Icon(MdiIcons.chartTimelineVariantShimmer),
     setKey: SettingBoxKey.showPgcTimeline,
     defaultVal: true,
-    needReboot: true,
   ),
   SwitchModel(
     title: '静默下载图片',
@@ -233,7 +232,6 @@ List<SettingsModel> get extraSettings => [
     leading: Icon(Icons.swap_horizontal_circle_outlined),
     setKey: SettingBoxKey.enableHttp2,
     defaultVal: false,
-    needReboot: true,
   ),
   const NormalModel(
     title: '连接重试次数',
@@ -264,6 +262,12 @@ List<SettingsModel> get extraSettings => [
     getSubtitle: () => '图片缓存上限（重启后生效）: 「${Pref.maxCacheSize.formatSize}」',
     leading: const Icon(Icons.delete_outlined),
     onTap: _showCacheDialog,
+  ),
+  NormalModel(
+    title: '下载策略',
+    subtitle: '离线缓存的任务数、网络和速度限制',
+    leading: const Icon(Icons.download_outlined),
+    onTap: (context, _) => showDownloadSettings(context),
   ),
   SwitchModel(
     title: '自动检查 MX 更新',
@@ -468,9 +472,8 @@ Future<void> _showReplyCountDialog(
     ),
   );
   if (res != null) {
-    await GStorage.setting.put(SettingBoxKey.retryCount, res.toInt());
+    await GStorage.putSetting(SettingBoxKey.retryCount, res.toInt());
     setState();
-    SmartDialog.showToast('重启生效');
   }
 }
 
@@ -491,9 +494,8 @@ Future<void> _showReplyDelayDialog(
     ),
   );
   if (res != null) {
-    await GStorage.setting.put(SettingBoxKey.retryDelay, res.toInt());
+    await GStorage.putSetting(SettingBoxKey.retryDelay, res.toInt());
     setState();
-    SmartDialog.showToast('重启生效');
   }
 }
 
@@ -543,16 +545,13 @@ void _showProxyDialog(BuildContext context) {
           ),
         ),
         TextButton(
-          onPressed: () {
+          onPressed: () async {
             Get.back();
-            GStorage.setting.put(
-              SettingBoxKey.systemProxyHost,
-              systemProxyHost,
-            );
-            GStorage.setting.put(
-              SettingBoxKey.systemProxyPort,
-              systemProxyPort,
-            );
+            await GStorage.setting.putAll({
+              SettingBoxKey.systemProxyHost: systemProxyHost,
+              SettingBoxKey.systemProxyPort: systemProxyPort,
+            });
+            MxConfigBus.instance.notifyKey(SettingBoxKey.systemProxyHost);
           },
           child: const Text('确认'),
         ),

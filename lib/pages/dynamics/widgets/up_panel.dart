@@ -28,7 +28,7 @@ class UpPanel extends StatefulWidget {
 
 class _UpPanelState extends State<UpPanel> {
   late final controller = widget.dynamicsController;
-  late final isTop = controller.upPanelPosition == UpPanelPosition.top;
+  bool get isTop => controller.upPanelPosition == UpPanelPosition.top;
 
   void toFollowPage() => Get.to(const LiveFollowPage());
 
@@ -38,11 +38,18 @@ class _UpPanelState extends State<UpPanel> {
     final upData = widget.upData;
     final upList = upData.upList;
     final liveList = upData.liveUsers?.items;
+    final isFixedSide =
+        controller.upPanelPosition == UpPanelPosition.leftFixed ||
+        controller.upPanelPosition == UpPanelPosition.rightFixed;
     return CustomScrollView(
       scrollDirection: isTop ? .horizontal : .vertical,
       physics: const AlwaysScrollableScrollPhysics(),
       controller: controller.scrollController,
       slivers: [
+        if (isFixedSide)
+          SliverPadding(
+            padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top + 50),
+          ),
         SliverToBoxAdapter(
           child: InkWell(
             onTap: () => setState(() {

@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/pages/live_room/controller.dart';
 import 'package:PiliPlus/pages/video/widgets/header_mixin.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
@@ -128,38 +129,36 @@ class _BottomControlState extends State<BottomControl> with HeaderMixin {
               onTap: () => showSetDanmaku(isLive: true),
             ),
             Obx(
-              () => PopupMenuButton<VideoFitType>(
-                tooltip: '画面比例',
-                initialValue: plPlayerController.videoFit.value,
-                color: Colors.black.withValues(alpha: 0.8),
-                itemBuilder: (context) {
-                  return VideoFitType.values
+              () {
+                final currFit = plPlayerController.videoFit.value;
+                return PopupMenuButton<VideoFitType>(
+                  tooltip: '画面比例',
+                  initialValue: currFit,
+                  color: WeekoStyle.darkOverlayColor,
+                  shape: WeekoStyle.darkOverlayShape,
+                  elevation: 0,
+                  surfaceTintColor: Colors.transparent,
+                  itemBuilder: (context) => VideoFitType.values
                       .map(
-                        (boxFit) => PopupMenuItem<VideoFitType>(
-                          height: 35,
-                          padding: const EdgeInsets.only(left: 30),
+                        (boxFit) => weekoDarkPopupItem<VideoFitType>(
+                          context,
                           value: boxFit,
+                          label: boxFit.desc,
+                          selected: boxFit == currFit,
                           onTap: () =>
                               plPlayerController.toggleVideoFit(boxFit),
-                          child: Text(
-                            boxFit.desc,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                            ),
-                          ),
                         ),
                       )
-                      .toList();
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Text(
-                    plPlayerController.videoFit.value.desc,
-                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                      .toList(),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Text(
+                      currFit.desc,
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
             Obx(
               () {
@@ -172,25 +171,20 @@ class _BottomControlState extends State<BottomControl> with HeaderMixin {
                   padding: .zero,
                   initialValue: quality,
                   onSelected: liveRoomCtr.changeQn,
-                  color: Colors.black.withValues(alpha: 0.8),
-                  itemBuilder: (context) {
-                    return liveRoomCtr.acceptQnList
-                        .map(
-                          (e) => PopupMenuItem<LiveQuality>(
-                            height: 35,
-                            padding: const EdgeInsets.only(left: 30),
-                            value: e,
-                            child: Text(
-                              e.desc,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        )
-                        .toList();
-                  },
+                  color: WeekoStyle.darkOverlayColor,
+                  shape: WeekoStyle.darkOverlayShape,
+                  elevation: 0,
+                  surfaceTintColor: Colors.transparent,
+                  itemBuilder: (context) => liveRoomCtr.acceptQnList
+                      .map(
+                        (e) => weekoDarkPopupItem<LiveQuality>(
+                          context,
+                          value: e,
+                          label: e.desc,
+                          selected: e == quality,
+                        ),
+                      )
+                      .toList(),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     child: Text(

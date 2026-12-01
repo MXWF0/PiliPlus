@@ -1,7 +1,6 @@
 import 'dart:math' show min;
 
 import 'package:PiliPlus/common/assets.dart';
-import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/gesture/tap_gesture_recognizer.dart';
@@ -16,6 +15,7 @@ import 'package:PiliPlus/common/widgets/selection_text.dart';
 import 'package:PiliPlus/grpc/bilibili/app/listener/v1.pb.dart';
 import 'package:PiliPlus/models/common/image_preview_type.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/pages/audio/controller.dart';
 import 'package:PiliPlus/pages/audio/volume_button.dart';
 import 'package:PiliPlus/pages/setting/models/play_settings.dart'
@@ -152,14 +152,14 @@ class _AudioPageState extends State<AudioPage> {
         padding: EdgeInsets.only(
           left: 20 + padding.left,
           right: 20 + padding.right,
-          bottom: 30 + padding.bottom,
+          bottom: 18 + padding.bottom,
         ),
         child: isPortrait
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(child: _buildInfo(colorScheme, isPortrait)),
-                  const SizedBox(height: 25),
+                  const SizedBox(height: 16),
                   _buildProgressBar(colorScheme),
                   _buildDuration(colorScheme),
                   _buildControls(),
@@ -183,7 +183,7 @@ class _AudioPageState extends State<AudioPage> {
                           }
                           return const SizedBox.shrink();
                         }),
-                        const SizedBox(height: 25),
+                        const SizedBox(height: 16),
                         _buildProgressBar(colorScheme),
                         _buildDuration(colorScheme),
                         _buildControls(),
@@ -206,6 +206,8 @@ class _AudioPageState extends State<AudioPage> {
         context: context,
         useSafeArea: true,
         isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        elevation: 0,
         constraints: BoxConstraints(
           maxWidth: min(640, MediaQuery.shortestSideOf(context)),
         ),
@@ -218,9 +220,7 @@ class _AudioPageState extends State<AudioPage> {
                 : const AlwaysScrollableScrollPhysics(),
             slivers: [
               SliverPadding(
-                padding: EdgeInsets.only(
-                  bottom: MediaQuery.paddingOf(context).bottom + 100,
-                ),
+                padding: const EdgeInsets.only(bottom: 16),
                 sliver: SliverList.builder(
                   itemCount: playlist.length,
                   itemBuilder: (_, index) {
@@ -396,53 +396,31 @@ class _AudioPageState extends State<AudioPage> {
                 ? 1.0
                 : 0.7,
             alignment: Alignment.bottomCenter,
-            child: Column(
-              children: [
-                InkWell(
-                  onTap: Get.back,
-                  borderRadius: Style.bottomSheetRadius,
-                  child: SizedBox(
-                    height: 35,
-                    child: Center(
-                      child: Container(
-                        width: 32,
-                        height: 3,
-                        decoration: BoxDecoration(
-                          color: colorScheme.outline,
-                          borderRadius: const .all(.circular(3)),
-                        ),
-                      ),
+            child: WeekoSheetSurface(
+              child: Column(
+                children: [
+                  const WeekoSheetHeader(title: '播放列表'),
+                  Expanded(
+                    child: Material(
+                      type: .transparency,
+                      child: child,
                     ),
                   ),
-                ),
-                Expanded(
-                  child: Material(
-                    type: .transparency,
-                    child: child,
-                  ),
-                ),
-                Divider(
-                  height: 1,
-                  color: colorScheme.outline.withValues(alpha: 0.1),
-                ),
-                Padding(
-                  padding: EdgeInsets.only(
-                    bottom: MediaQuery.viewPaddingOf(context).bottom,
-                  ),
-                  child: InkWell(
-                    onTap: Get.back,
-                    child: SizedBox(
-                      height: 45,
-                      child: Center(
-                        child: Text(
-                          '关闭',
-                          style: TextStyle(color: colorScheme.outline),
-                        ),
-                      ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      WeekoStyle.pageInset,
+                      4,
+                      WeekoStyle.pageInset,
+                      8,
+                    ),
+                    child: TextButton(
+                      onPressed: Get.back,
+                      style: WeekoStyle.actionStyle(context),
+                      child: const Text('关闭'),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           );
         },
@@ -455,84 +433,74 @@ class _AudioPageState extends State<AudioPage> {
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
       constraints: BoxConstraints(
         maxWidth: min(640, MediaQuery.shortestSideOf(context)),
       ),
       builder: (context) {
         final colorScheme = ColorScheme.of(context);
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            InkWell(
-              onTap: Get.back,
-              borderRadius: Style.bottomSheetRadius,
-              child: SizedBox(
-                height: 35,
-                child: Center(
-                  child: Container(
-                    width: 32,
-                    height: 3,
-                    decoration: BoxDecoration(
-                      color: colorScheme.outline,
-                      borderRadius: const BorderRadius.all(
-                        Radius.circular(3),
-                      ),
+        return WeekoSheetSurface(
+          expand: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(
+              WeekoStyle.pageInset,
+              0,
+              WeekoStyle.pageInset,
+              20,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const WeekoSheetHeader(title: '播放设置'),
+                const SizedBox(height: 4),
+                WeekoSection(
+                  title: '播放倍速',
+                  child: Builder(
+                    builder: (context) => WeekoSliderTile(
+                      label: '当前倍速',
+                      valueText: '${_controller.speed}x',
+                      min: 0.5,
+                      max: 2.0,
+                      divisions: 15,
+                      value: _controller.speed,
+                      inputDecimals: 1,
+                      inputSuffix: 'x',
+                      onChanged: (value) {
+                        _controller.speed = value.toPrecision(1);
+                        (context as Element).markNeedsBuild();
+                      },
+                      onChangeEnd: (_) =>
+                          _controller.setSpeed(_controller.speed),
                     ),
                   ),
                 ),
-              ),
-            ),
-            Padding(
-              padding: EdgeInsets.only(
-                top: 12,
-                left: 20,
-                right: 20,
-                bottom: MediaQuery.viewPaddingOf(context).bottom + 20,
-              ),
-              child: Column(
-                spacing: 12,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Builder(
-                    builder: (context) => Column(
-                      spacing: 12,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('播放倍速(${_controller.speed})'),
-                        Slider(
-                          padding: EdgeInsets.zero,
-                          min: 0.5,
-                          max: 2.0,
-                          divisions: 15,
-                          value: _controller.speed,
-                          onChanged: (value) {
-                            _controller.speed = value.toPrecision(1);
-                            (context as Element).markNeedsBuild();
-                          },
-                          onChangeEnd: (_) =>
-                              _controller.setSpeed(_controller.speed),
-                        ),
-                      ],
+                const SizedBox(height: 16),
+                WeekoSection(
+                  title: '播放模式',
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 16,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: PlayRepeat.values
+                          .take(4)
+                          .map(
+                            (e) => _playModeWidget(
+                              colorScheme: colorScheme,
+                              playMode: e,
+                            ),
+                          )
+                          .toList(),
                     ),
                   ),
-                  const Text('播放模式'),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: PlayRepeat.values
-                        .take(4)
-                        .map(
-                          (e) => _playModeWidget(
-                            colorScheme: colorScheme,
-                            playMode: e,
-                          ),
-                        )
-                        .toList(),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
+          ),
         );
       },
     );
@@ -587,75 +555,84 @@ class _AudioPageState extends State<AudioPage> {
       context: context,
       useSafeArea: true,
       isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
       constraints: BoxConstraints(
         maxWidth: min(640, MediaQuery.shortestSideOf(context)),
       ),
       builder: (context) {
-        final colorScheme = ColorScheme.of(context);
-        return Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewPaddingOf(context).bottom + 20,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              InkWell(
-                onTap: Get.back,
-                borderRadius: Style.bottomSheetRadius,
-                child: SizedBox(
-                  height: 35,
-                  child: Center(
-                    child: Container(
-                      width: 32,
-                      height: 3,
-                      decoration: BoxDecoration(
-                        color: colorScheme.outline,
-                        borderRadius: const BorderRadius.all(
-                          Radius.circular(3),
+        final colors = ColorScheme.of(context);
+        return WeekoSheetSurface(
+          expand: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              WeekoStyle.pageInset,
+              4,
+              WeekoStyle.pageInset,
+              20,
+            ),
+            child: WeekoCard(
+              child: ListTileTheme.merge(
+                contentPadding: WeekoStyle.rowPadding,
+                minTileHeight: WeekoStyle.minActionHeight,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_controller.player case final player?) ...[
+                      ListTile(
+                        leading: Icon(
+                          Icons.info_outline,
+                          size: 20,
+                          color: colors.onSurfaceVariant,
                         ),
+                        title: const Text('播放信息'),
+                        onTap: () {
+                          Get.back();
+                          HeaderControlState.showPlayerInfo(
+                            context,
+                            player: player,
+                          );
+                        },
                       ),
+                      if (PlatformUtils.isMobile)
+                        ListTile(
+                          leading: Icon(
+                            Icons.volume_up,
+                            size: 20,
+                            color: colors.onSurfaceVariant,
+                          ),
+                          title: Text(
+                            '播放器音量: ${player.getProperty('volume').subLength(3)}%',
+                          ),
+                          onTap: () {
+                            Get.back();
+                            showPlayerVolumeDialog(
+                              context,
+                              () {},
+                              onChanged: player.setVolume,
+                            );
+                          },
+                        ),
+                    ],
+                    ListTile(
+                      leading: Icon(
+                        Icons.warning_amber_rounded,
+                        size: 20,
+                        color: colors.error,
+                      ),
+                      title: Text(
+                        '举报',
+                        style: TextStyle(color: colors.error),
+                      ),
+                      onTap: () {
+                        Get.back();
+                        PageUtils.reportVideo(_controller.oid.toInt());
+                      },
                     ),
-                  ),
+                  ],
                 ),
               ),
-              ListTile(
-                dense: true,
-                leading: const Icon(Icons.warning_amber_rounded, size: 20),
-                title: const Text('举报', style: TextStyle(fontSize: 14)),
-                onTap: () {
-                  Get.back();
-                  PageUtils.reportVideo(_controller.oid.toInt());
-                },
-              ),
-              if (_controller.player case final player?) ...[
-                ListTile(
-                  dense: true,
-                  leading: const Icon(Icons.info_outline, size: 20),
-                  title: const Text('播放信息', style: TextStyle(fontSize: 14)),
-                  onTap: () {
-                    Get.back();
-                    HeaderControlState.showPlayerInfo(context, player: player);
-                  },
-                ),
-                if (PlatformUtils.isMobile)
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.volume_up, size: 20),
-                    title: Text(
-                      '播放器音量: ${player.getProperty('volume').subLength(3)}%',
-                      style: const TextStyle(fontSize: 14),
-                    ),
-                    onTap: () {
-                      Get.back();
-                      showPlayerVolumeDialog(
-                        context,
-                        () {},
-                        onChanged: player.setVolume,
-                      );
-                    },
-                  ),
-              ],
-            ],
+            ),
           ),
         );
       },
@@ -919,21 +896,29 @@ class _AudioPageState extends State<AudioPage> {
                   physics: platformClampingPhysics,
                   key: const PageStorageKey(_AudioPageState),
                   children: [
-                    Center(
-                      child: GestureDetector(
-                        onTap: () => PageUtils.imageView(
-                          imgList: [SourceModel(url: cover)],
-                        ),
-                        child: fromHero(
-                          tag: cover,
-                          child: NetworkImgLayer(
-                            src: cover,
-                            width: 170,
-                            height: 170,
-                            cacheWidth: false,
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final preferredSize = isPortrait
+                            ? 208.0
+                            : min(192.0, MediaQuery.heightOf(context) * 0.48);
+                        final size = min(preferredSize, constraints.maxWidth);
+                        return Center(
+                          child: GestureDetector(
+                            onTap: () => PageUtils.imageView(
+                              imgList: [SourceModel(url: cover)],
+                            ),
+                            child: fromHero(
+                              tag: cover,
+                              child: NetworkImgLayer(
+                                src: cover,
+                                width: size,
+                                height: size,
+                                cacheWidth: false,
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     ),
                     const SizedBox(height: 12),
                     SelectionText(

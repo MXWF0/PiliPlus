@@ -315,6 +315,7 @@ mixin CommonDynPageMixin<T extends StatefulWidget>
         hideFab();
         scaffoldState.showBottomSheet(
           constraints: const BoxConstraints(),
+          opaqueContent: true,
           (context) => replyReplyPage(showBackBtn: false),
         );
         return;

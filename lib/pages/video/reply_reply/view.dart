@@ -1,6 +1,7 @@
 import 'package:PiliPlus/common/skeleton/video_reply.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/common/widgets/advanced_materials.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
@@ -158,14 +159,22 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
     );
   }
 
-  Widget _headerSurface(Widget child) => SurfaceMaterial(
-    kind: SurfaceMaterialKind.appBar,
-    material: Material(
-      color: theme.colorScheme.surface,
-      shape: const RoundedRectangleBorder(),
+  Widget _headerSurface(Widget child) {
+    final scheme = theme.colorScheme;
+    final glass = theme.extension<SurfaceMaterialTheme>()?.enabled == true;
+    return Material(
+      // Keep the acrylic tint without sampling each reply as it scrolls by.
+      color: glass
+          ? Color.alphaBlend(
+              AdvancedMaterials.tint(scheme).withValues(
+                alpha: AdvancedMaterials.toolbarOpacity(scheme.brightness),
+              ),
+              theme.canvasColor,
+            )
+          : scheme.surface,
       child: child,
-    ),
-  );
+    );
+  }
 
   Widget _sheetTitle() => _headerSurface(
     Container(
@@ -445,6 +454,7 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
   void _showDialogue(BuildContext context, ReplyInfo replyItem) {
     MiniScaffold.of(context).showBottomSheet(
       constraints: const BoxConstraints(),
+      opaqueContent: true,
       (context) => VideoReplyReplyPanel(
         oid: replyItem.oid.toInt(),
         rpid: replyItem.root.toInt(),

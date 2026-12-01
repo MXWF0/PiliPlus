@@ -5,13 +5,21 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager.LayoutParams
+import com.example.piliplus.mx.OfflineExportChannel
+import com.example.piliplus.mx.DownloadProgressChannel
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : AudioServiceActivity() {
+    private var offlineExport: OfflineExportChannel? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        offlineExport = OfflineExportChannel(flutterEngine.dartExecutor.binaryMessenger)
+        if (!flutterEngine.plugins.has(DownloadProgressChannel::class.java)) {
+            flutterEngine.plugins.add(DownloadProgressChannel())
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.example.piliplus/mall")
             .setMethodCallHandler { call, result ->
                 if (call.method != "openBilibili") {
@@ -56,6 +64,12 @@ class MainActivity : AudioServiceActivity() {
                     })
                 }
             }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        offlineExport?.dispose()
+        offlineExport = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

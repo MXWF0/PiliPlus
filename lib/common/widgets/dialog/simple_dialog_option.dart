@@ -1,9 +1,10 @@
-import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:material_ui/material_ui.dart';
 
-final EdgeInsets _padding = PlatformUtils.isMobile
-    ? const .symmetric(horizontal: 16, vertical: 14)
-    : const .symmetric(horizontal: 16, vertical: 10);
+const EdgeInsets _padding = EdgeInsets.symmetric(
+  horizontal: WeekoStyle.rowInset,
+  vertical: 12,
+);
 
 class DialogOption extends StatelessWidget {
   const DialogOption({
@@ -20,9 +21,16 @@ class DialogOption extends StatelessWidget {
   Widget build(BuildContext context) {
     return InkWell(
       onTap: onPressed,
-      child: Padding(
-        padding: _padding,
-        child: child,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: WeekoStyle.minActionHeight),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          widthFactor: 1,
+          child: Padding(
+            padding: _padding,
+            child: child,
+          ),
+        ),
       ),
     );
   }

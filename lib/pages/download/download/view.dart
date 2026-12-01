@@ -208,7 +208,7 @@ class _DownloadPageState extends State<DownloadPage>
                 Obx(() {
                   final entry =
                       downloadService.waitDownloadQueue.firstWhereOrNull(
-                        (e) => e.cid == downloadService.curCid,
+                        (e) => e.status.isDownloading,
                       ) ??
                       downloadService.waitDownloadQueue.firstOrNull;
                   if (entry != null) {
@@ -230,7 +230,6 @@ class _DownloadPageState extends State<DownloadPage>
                               progress: _progress,
                               downloadService: downloadService,
                               showTitle: true,
-                              isCurr: true,
                               controller: _controller,
                             ),
                           ),

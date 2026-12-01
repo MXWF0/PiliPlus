@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/widgets/scroll_intent.dart';
 import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
 import 'package:PiliPlus/pages/home/controller.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:flutter/foundation.dart' show clampDouble;
@@ -10,10 +11,12 @@ abstract class CommonPageState<T extends StatefulWidget> extends State<T>
     with WidgetsBindingObserver {
   final _scrollIntent = ScrollVisibility();
   bool _tickerEnabled = true;
-  RxDouble? _barOffset;
-  RxBool? _showTopBar;
-  RxBool? _showBottomBar;
   final _mainController = Get.find<MainController>();
+  RxDouble? get _barOffset => _mainController.barOffset;
+  RxBool? get _showBottomBar => _mainController.showBottomBar;
+  RxBool? get _showTopBar => Get.isRegistered<HomeController>()
+      ? Get.find<HomeController>().showTopBar
+      : null;
 
   bool get needsCorrection => false;
   bool get restoreBarsOnTickerResume => true;
@@ -21,15 +24,11 @@ abstract class CommonPageState<T extends StatefulWidget> extends State<T>
   @override
   void initState() {
     super.initState();
-    _barOffset = _mainController.barOffset;
-    _showBottomBar = _mainController.showBottomBar;
-    if (Get.isRegistered<HomeController>()) {
-      _showTopBar = Get.find<HomeController>().showTopBar;
-    }
     WidgetsBinding.instance.addObserver(this);
   }
 
   Widget onBuild(Widget child) {
+    MxConfigScope.watch(context, .navigation);
     if (_barOffset != null) {
       return NotificationListener<ScrollNotification>(
         onNotification: onNotificationType2,
@@ -106,11 +105,11 @@ abstract class CommonPageState<T extends StatefulWidget> extends State<T>
     }
     if (notification is ScrollEndNotification) {
       _mainController.bottomBarSettling.value = true;
-      _barOffset!.value =
-          intent == .forward ||
-              (intent == null && _barOffset!.value < Style.topBarHeight / 2)
-          ? 0
-          : Style.topBarHeight;
+      _barOffset!.value = ScrollVisibility.settledOffset(
+        _barOffset!.value,
+        Style.topBarHeight,
+        intent,
+      );
     }
     if (notification is ScrollUpdateNotification) {
       if (intent == null) return false;
@@ -148,9 +147,6 @@ abstract class CommonPageState<T extends StatefulWidget> extends State<T>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _barOffset = null;
-    _showTopBar = null;
-    _showBottomBar = null;
     super.dispose();
   }
 }

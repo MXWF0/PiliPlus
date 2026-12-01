@@ -1,8 +1,12 @@
 import 'dart:async';
 
-import 'package:PiliPlus/common/style.dart';
-import 'package:PiliPlus/common/widgets/scroll_intent.dart';
+import 'package:PiliPlus/main.dart' show webViewEnvironment;
+import 'package:PiliPlus/models/common/nav_bar_config.dart';
+import 'package:PiliPlus/mx/mall/browser_fallback.dart';
+import 'package:PiliPlus/mx/mall/loading_surface.dart';
+import 'package:PiliPlus/mx/mall/scroll_navigation.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
+import 'package:PiliPlus/pages/mall/navigation.dart';
 import 'package:PiliPlus/pages/mall/webview.dart';
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
@@ -12,8 +16,9 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class MallPage extends StatefulWidget {
-  const MallPage({super.key, this.initialUrl});
+  const MallPage({super.key, this.initialUrl, this.depth = 0});
   final Uri? initialUrl;
+  final int depth;
 
   static const homeUrl = 'https://mall.bilibili.com/';
 
@@ -22,82 +27,99 @@ class MallPage extends StatefulWidget {
 }
 
 class _MallPageState extends State<MallPage>
-    with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
+    with AutomaticKeepAliveClientMixin {
   final _mainController = Get.find<MainController>();
-  GlobalKey<MallWebViewState> _webKey = GlobalKey();
-  late final _scriptReady = Future.wait([
+  final _webKey = GlobalKey<MallWebViewState>();
+  static List<String>? _loadedScripts;
+  static final _scripts = Future.wait([
     rootBundle.loadString('assets/mall/adapter.js'),
-    rootBundle.loadString('assets/mall/home.css'),
-    rootBundle.loadString('assets/mall/core.css'),
-    rootBundle.loadString('assets/mall/detail.css'),
-    rootBundle.loadString('assets/mall/secondary.css'),
-  ]);
+    Future.wait([
+      rootBundle.loadString('assets/mall/home.css'),
+      rootBundle.loadString('assets/mall/core.css'),
+      rootBundle.loadString('assets/mall/detail.css'),
+      rootBundle.loadString('assets/mall/secondary.css'),
+    ]).then((styles) => styles.join('\n')),
+  ]).then((scripts) => _loadedScripts = scripts);
   late Future<List<String>> _ready;
-  late final StreamSubscription<Future<void>?> _accountListener;
-  final _scrollIntent = ScrollVisibility();
-  bool _tickerEnabled = true;
+  StreamSubscription<Future<void>?>? _accountListener;
+  late final _supported = mallWebViewAvailable(
+    hasWindowsRuntime: webViewEnvironment != null,
+  );
+  late final _navigation = MallScrollNavigation(_mainController);
+  bool _readyOnce = false;
+  bool _syncFailed = false;
+  bool _handlingBack = false;
+  Future<void>? _session;
+  late int _sessionAccount;
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final enabled = TickerMode.valuesOf(context).enabled;
-    if (enabled && !_tickerEnabled) {
-      _scrollIntent.reset();
-      _mainController.restoreBars();
+  bool get _root => widget.initialUrl == null;
+
+  Future<List<String>> _prepare(Future<void> session) async {
+    if (_loadedScripts case final cached?) {
+      await session;
+      return cached;
     }
-    _tickerEnabled = enabled;
+    final (scripts, _) = await (_scripts, session).wait;
+    return scripts;
   }
 
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _tickerEnabled) {
-      _scrollIntent.reset();
-      _mainController.restoreBars();
+  Future<void> _sync(Future<void> ready) async {
+    _session = ready;
+    if (!_readyOnce) {
+      final preparation = _prepare(ready);
+      setState(() {
+        _ready = preparation;
+      });
+      return;
     }
+    try {
+      await ready;
+    } catch (_) {
+      if (mounted && identical(_session, ready)) {
+        setState(() => _syncFailed = true);
+      }
+      return;
+    }
+    if (!mounted || !identical(_session, ready)) return;
+    if (_syncFailed) setState(() => _syncFailed = false);
+    final account = Accounts.main.mid;
+    final accountChanged = account != _sessionAccount;
+    _sessionAccount = account;
+    await _webKey.currentState?.refreshSession(accountChanged: accountChanged);
   }
 
   void _onPageScroll(double delta, bool ended, bool atTop) {
-    if (!_mainController.useBottomNav || !_tickerEnabled) return;
-    final intent = _scrollIntent.updateDelta(delta);
-    if (atTop) {
-      _scrollIntent.reset();
-      _mainController.restoreBars();
-      return;
+    final index = _mainController.selectedIndex.value;
+    if (index < _mainController.navigationBars.length &&
+        _mainController.navigationBars[index] == NavigationBarType.mall) {
+      _navigation.update(delta, ended, atTop);
+    } else {
+      _navigation.reset();
     }
-    final offset = _mainController.barOffset;
-    if (offset != null) {
-      if (!ended && _mainController.bottomBarSettling.value) {
-        if (_mainController.bottomNavVisibility.value case final visibility?) {
-          offset.value = (1 - visibility) * Style.topBarHeight;
-        }
-      }
-      _mainController.bottomBarSettling.value = ended;
-      if (ended) {
-        offset.value = offset.value < Style.topBarHeight / 2
-            ? 0
-            : Style.topBarHeight;
-      } else if (intent != null) {
-        offset.value = (offset.value + delta).clamp(0.0, Style.topBarHeight);
-      }
-    } else if (intent != null) {
-      _mainController.showBottomBar?.value = intent == .forward;
+  }
+
+  Future<void> _handleBack() async {
+    if (_handlingBack) return;
+    _handlingBack = true;
+    try {
+      if (!await _goBack() && mounted) Navigator.of(context).pop();
+    } finally {
+      _handlingBack = false;
     }
-    if (ended) _scrollIntent.reset();
   }
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
+    if (!_supported) return;
+    _sessionAccount = Accounts.main.mid;
     final accountService = Get.find<AccountService>();
-    _ready = (accountService.webSession.value ?? LoginUtils.setWebCookie())
-        .then((_) => _scriptReady);
-    if (widget.initialUrl == null) _mainController.mallGoBack = _goBack;
+    _ready = _prepare(
+      accountService.webSession.value ?? LoginUtils.setWebCookie(),
+    );
+    if (_root) _mainController.mallGoBack = _goBack;
     _accountListener = accountService.webSession.listen((ready) {
-      setState(() {
-        _webKey = GlobalKey();
-        _ready = ready!.then((_) => _scriptReady);
-      });
+      if (ready != null) unawaited(_sync(ready));
     });
   }
 
@@ -105,68 +127,111 @@ class _MallPageState extends State<MallPage>
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _accountListener.cancel();
-    if (widget.initialUrl == null) _mainController.mallGoBack = null;
+    _accountListener?.cancel();
+    if (_root && _supported) _mainController.mallGoBack = null;
     super.dispose();
   }
 
   @override
   bool get wantKeepAlive => true;
 
+  void _retrySession() {
+    Get.find<AccountService>().webSession.value = LoginUtils.setWebCookie(
+      Accounts.main,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final page = FutureBuilder<List<String>>(
-      future: _ready,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (snapshot.hasError) {
-          return Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text('商城登录态同步失败，请重试'),
-                TextButton(
-                  onPressed: () => Accounts.main.isLogin
-                      ? LoginUtils.onLoginMain()
-                      : LoginUtils.onLogoutMain(),
-                  child: const Text('重试同步'),
-                ),
-              ],
-            ),
+    final fallbackUrl = widget.initialUrl ?? Uri.parse(MallPage.homeUrl);
+    final onBack = _root ? _mainController.onMallBack : _handleBack;
+    final page = !_supported
+        ? MallBrowserFallback(
+            uri: fallbackUrl,
+            onBack: onBack,
+            message: '此设备的内置浏览器无法打开会员购，可以在系统浏览器继续浏览。',
+          )
+        : FutureBuilder<List<String>>(
+            future: _ready,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done) {
+                final kind = MallNavigation.pageKind(fallbackUrl);
+                return Scaffold(
+                  primary: false,
+                  appBar: AppBar(
+                    primary: false,
+                    toolbarHeight: _root ? mallRootToolbarHeight : null,
+                    leading: BackButton(onPressed: onBack),
+                    title: Text(kind?.label ?? '会员购'),
+                    bottom: MallToolbarBottom(
+                      rootPage: _root,
+                      selected: MallDestination.fromUri(fallbackUrl),
+                    ),
+                  ),
+                  body: MallLoadingSurface(kind: kind, home: _root),
+                );
+              }
+              if (snapshot.hasError) {
+                return MallBrowserFallback(
+                  uri: fallbackUrl,
+                  message: '商城登录态同步失败',
+                  onBack: onBack,
+                  onRetry: _retrySession,
+                );
+              }
+              _readyOnce = true;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Offstage(
+                    offstage: _syncFailed,
+                    child: Obx(() {
+                      final selected = _mainController.selectedIndex.value;
+                      final tabs = _mainController.navigationBars;
+                      return MallWebView(
+                        key: _webKey,
+                        initialUrl: widget.initialUrl,
+                        depth: widget.depth,
+                        isSelected:
+                            !_syncFailed &&
+                            (!_root ||
+                                tabs.isEmpty ||
+                                tabs[selected] == NavigationBarType.mall),
+                        bottomVisibility: _root
+                            ? _mainController.bottomNavVisibility
+                            : null,
+                        onPageScroll: _root ? _onPageScroll : null,
+                        onScrollInactive: _navigation.reset,
+                        onRootBack: onBack,
+                        adapterSource: snapshot.data![0],
+                        homeStyleSource: snapshot.data![1],
+                        bottomOverlayInset: _root
+                            ? _mainController.bottomNavHeight.value
+                            : 0,
+                      );
+                    }),
+                  ),
+                  if (_syncFailed)
+                    Positioned.fill(
+                      child: MallBrowserFallback(
+                        uri: _webKey.currentState?.currentUrl ?? fallbackUrl,
+                        fallbackUrl: fallbackUrl,
+                        message: '商城登录态同步失败',
+                        onBack: onBack,
+                        onRetry: _retrySession,
+                      ),
+                    ),
+                ],
+              );
+            },
           );
-        }
-        return Obx(
-          () => MallWebView(
-            key: _webKey,
-            initialUrl: widget.initialUrl,
-            bottomVisibility: widget.initialUrl == null
-                ? _mainController.bottomNavVisibility
-                : null,
-            onPageScroll: widget.initialUrl == null ? _onPageScroll : null,
-            onRootBack: widget.initialUrl == null
-                ? _mainController.onMallBack
-                : () async {
-                    if (!await _goBack() && mounted) Get.back();
-                  },
-            adapterSource: snapshot.data![0],
-            homeStyleSource: snapshot.data!.skip(1).join('\n'),
-            bottomOverlayInset:
-                _mainController.bottomNavHeight.value *
-                (widget.initialUrl == null ? 1 : 0),
-          ),
-        );
+    if (_root) return page;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) unawaited(_handleBack());
       },
-    );
-    if (widget.initialUrl == null) return page;
-    // Web overlays/history must resolve before popping the native detail route.
-    // This legacy async back boundary does not provide predictive-back preview.
-    // ignore: deprecated_member_use
-    return WillPopScope(
-      onWillPop: () async => !await _goBack(),
       child: Material(child: SafeArea(child: page)),
     );
   }

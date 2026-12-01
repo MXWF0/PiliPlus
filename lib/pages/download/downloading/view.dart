@@ -5,6 +5,7 @@ import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/view_sliver_safe_area.dart';
 import 'package:PiliPlus/models_new/download/bili_download_entry_info.dart';
+import 'package:PiliPlus/mx/download/download_settings.dart';
 import 'package:PiliPlus/pages/common/multi_select/base.dart'
     show BaseMultiSelectMixin;
 import 'package:PiliPlus/pages/download/detail/widgets/item.dart';
@@ -49,6 +50,11 @@ class _DownloadingPageState extends State<DownloadingPage>
               title: const Text('正在缓存'),
               actions: [
                 IconButton(
+                  tooltip: '下载策略',
+                  onPressed: () => showDownloadSettings(context),
+                  icon: const Icon(Icons.tune),
+                ),
+                IconButton(
                   tooltip: '多选',
                   onPressed: () {
                     if (enableMultiSelect) {
@@ -73,18 +79,12 @@ class _DownloadingPageState extends State<DownloadingPage>
                       itemCount: _waitDownloadQueue.length,
                       itemBuilder: (context, index) {
                         final entry = _waitDownloadQueue[index];
-                        final isCurr = entry.cid == _downloadService.curCid;
                         return DetailItem(
                           entry: entry,
                           downloadService: _downloadService,
                           showTitle: true,
-                          isCurr: isCurr,
                           onDelete: () => _downloadService.deleteDownload(
                             entry: entry,
-                            removeQueue: true,
-                            downloadNext:
-                                isCurr &&
-                                entry.status == DownloadStatus.downloading,
                           ),
                           controller: this,
                         );
@@ -109,19 +109,11 @@ class _DownloadingPageState extends State<DownloadingPage>
       onConfirm: () async {
         SmartDialog.showLoading();
         final allChecked = this.allChecked.toSet();
-        final isDownloading =
-            _downloadService.curDownload.value?.status ==
-            DownloadStatus.downloading;
         for (final entry in allChecked) {
           await _downloadService.deleteDownload(
             entry: entry,
             refresh: false,
-            downloadNext: false,
           );
-        }
-        _downloadService.waitDownloadQueue.removeWhere(allChecked.contains);
-        if (isDownloading && _downloadService.curDownload.value == null) {
-          _downloadService.nextDownload();
         }
         if (enableMultiSelect.value) {
           rxCount.value = 0;

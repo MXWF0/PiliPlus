@@ -2,8 +2,10 @@ import 'dart:io';
 
 import 'package:PiliPlus/build_config.dart';
 import 'package:PiliPlus/common/constants.dart';
+import 'package:PiliPlus/common/widgets/advanced_materials.dart';
 import 'package:PiliPlus/common/widgets/back_detector.dart';
 import 'package:PiliPlus/common/widgets/custom_toast.dart';
+import 'package:PiliPlus/common/widgets/dismiss_keyboard_on_tap.dart';
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
 import 'package:PiliPlus/common/widgets/scale_app.dart';
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart';
@@ -21,7 +23,6 @@ import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/desktop/calc_window_position.dart';
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/extension/core_palettes_ext.dart';
-import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/font_utils.dart';
 import 'package:PiliPlus/utils/ios/pip_helper.dart';
 import 'package:PiliPlus/utils/json_file_handler.dart';
@@ -29,6 +30,8 @@ import 'package:PiliPlus/utils/max_screen_size.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/request_utils.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
+import 'package:PiliPlus/mx/design/theme_reveal.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -90,6 +93,7 @@ Future<void> _initAppPath() async {
 
 void main() async {
   ScaledWidgetsFlutterBinding.ensureInitialized();
+  AdvancedMaterials.ensureVariableBlurShaderLoaded();
   MediaKit.ensureInitialized();
   await _initAppPath();
   try {
@@ -106,6 +110,7 @@ void main() async {
     ..lazyPut(DownloadService.new);
   HttpOverrides.global = _CustomHttpOverrides();
 
+  final logFile = Pref.enableLog ? JsonFileHandler.init() : null;
   if (Platform.isAndroid) MaxScreenSize.init();
   await Future.wait([
     _initDownPath(),
@@ -130,7 +135,6 @@ void main() async {
 
   Request();
   Request.setCookie();
-  RequestUtils.syncHistoryStatus();
 
   SmartDialog.config.toast = SmartConfigToast(displayType: .onlyRefresh);
 
@@ -164,7 +168,7 @@ void main() async {
     }
   }
 
-  if (Pref.enableLog) {
+  if (logFile != null) {
     // 异常捕获 logo记录
     final customParameters = {
       'Build Time': DateFormatUtils.format(
@@ -175,7 +179,7 @@ void main() async {
       'MPV Api Version':
           '${NativePlayer.apiVersion >> 16}.${NativePlayer.apiVersion & 0xFFFF}',
     };
-    final fileHandler = await JsonFileHandler.init();
+    final fileHandler = await logFile;
 
     Catcher2(
       [?fileHandler, const ConsoleHandler()],
@@ -186,6 +190,9 @@ void main() async {
   } else {
     runApp(const MyApp());
   }
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    RequestUtils.syncHistoryStatus();
+  });
 
   if (PlatformUtils.isDesktop) {
     final window = WindowManager.instance.getCurrent();
@@ -247,7 +254,6 @@ void _onBack() {
 
 class MyApp extends StatelessWidget {
   // Bind one standard Hero observer to the existing GetX Navigator.
-  static final _heroController = MaterialApp.createMaterialHeroController();
   const MyApp({super.key});
 
   static ColorScheme? _light, _dark;
@@ -270,10 +276,10 @@ class MyApp extends StatelessWidget {
       final brandColor =
           colorThemeTypes.elementAtOrNull(customColor)?.color ??
           Color(customColor);
-      final variant = Pref.schemeVariant;
+      final style = Pref.paletteStyle;
 
-      lightScheme = brandColor.asColorSchemeSeed(variant, .light);
-      darkScheme = brandColor.asColorSchemeSeed(variant, .dark);
+      lightScheme = style.buildColorScheme(brandColor, .light);
+      darkScheme = style.buildColorScheme(brandColor, .dark);
     }
 
     return (
@@ -313,42 +319,20 @@ class MyApp extends StatelessWidget {
         builder: _builder,
       ),
       navigatorObservers: [
-        _heroController,
         routeObserver,
         FlutterSmartDialog.observer,
       ],
-      scrollBehavior: PlatformUtils.isDesktop
-          ? const CustomScrollBehavior()
-          : null,
+      scrollBehavior: const CustomScrollBehavior(),
     );
   }
 
   static Widget _builder(BuildContext context, Widget? child) {
-    final uiScale = Pref.uiScale;
-    final mediaQuery = MediaQuery.of(context);
-    final textScaler = TextScaler.linear(Pref.defaultTextScale);
-    if (uiScale != 1.0) {
-      child = MediaQuery(
-        data: mediaQuery.copyWith(
-          textScaler: textScaler,
-          size: mediaQuery.size / uiScale,
-          padding: tmpPadding ?? mediaQuery.padding / uiScale,
-          viewInsets: mediaQuery.viewInsets / uiScale,
-          viewPadding: tmpPadding ?? mediaQuery.viewPadding / uiScale,
-          devicePixelRatio: mediaQuery.devicePixelRatio * uiScale,
-        ),
-        child: child!,
-      );
-    } else {
-      child = MediaQuery(
-        data: mediaQuery.copyWith(
-          textScaler: textScaler,
-          padding: tmpPadding,
-          viewPadding: tmpPadding,
-        ),
-        child: child!,
-      );
-    }
+    child = ThemeReveal(
+      key: ThemeReveal.appKey,
+      child: MxConfigScope(
+        child: DismissKeyboardOnTap(child: _AppMediaQuery(child: child!)),
+      ),
+    );
     if (PlatformUtils.isDesktop) {
       return BackDetector(
         onBack: _onBack,
@@ -395,9 +379,9 @@ class MyApp extends StatelessWidget {
         if (kDebugMode) {
           debugPrint('dynamic_color: Accent color detected.');
         }
-        final variant = Pref.schemeVariant;
-        _light = accentColor.asColorSchemeSeed(variant, .light);
-        _dark = accentColor.asColorSchemeSeed(variant, .dark);
+        final style = Pref.paletteStyle;
+        _light = style.buildColorScheme(accentColor, .light);
+        _dark = style.buildColorScheme(accentColor, .dark);
         return true;
       }
     } on PlatformException {
@@ -413,16 +397,33 @@ class MyApp extends StatelessWidget {
   }
 }
 
+class _AppMediaQuery extends StatelessWidget {
+  const _AppMediaQuery({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = Pref.uiScale;
+    final media = MediaQuery.of(context);
+    return MediaQuery(
+      data: media.copyWith(
+        textScaler: TextScaler.linear(Pref.defaultTextScale),
+        size: media.size / scale,
+        padding: tmpPadding ?? media.padding / scale,
+        viewInsets: media.viewInsets / scale,
+        viewPadding: tmpPadding ?? media.viewPadding / scale,
+        devicePixelRatio: media.devicePixelRatio * scale,
+      ),
+      child: child,
+    );
+  }
+}
+
 class _CustomHttpOverrides extends HttpOverrides {
   @override
-  HttpClient createHttpClient(SecurityContext? context) {
-    final client = super.createHttpClient(context);
-    // ..maxConnectionsPerHost = 32
-    /// The default value is 15 seconds.
-    //   ..idleTimeout = const Duration(seconds: 15);
-    if (kDebugMode || Pref.badCertificateCallback) {
-      client.badCertificateCallback = (cert, host, port) => true;
-    }
-    return client;
-  }
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context)
+        ..badCertificateCallback = (cert, host, port) =>
+            kDebugMode || Pref.badCertificateCallback;
 }

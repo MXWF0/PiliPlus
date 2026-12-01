@@ -14,3 +14,13 @@ html[data-pp-page="detail"] .new-detail-header-wrap.detail-header-bg {
 html[data-pp-page="detail"] .detail-header > .detail-header-icon:first-child:has(> img[src*="/a9081bfed8a5fe19627efdf9b5d701520d14e2b7.png"]) {
   display: none !important;
 }
+html[data-pp-dark][data-pp-page="detail"] :is(.sku-desc-card, .sku-desc-card-container) {
+  background-color: var(--pp-card) !important;
+  border-color: var(--pp-outline) !important;
+}
+html[data-pp-dark][data-pp-page="detail"] :is(.sku-card-title, .sku-name-panel .sku-name) {
+  color: var(--pp-on-surface) !important;
+}
+html[data-pp-dark][data-pp-page="detail"] .sku-desc-card .sku-desc-remark {
+  color: var(--pp-on-surface-variant) !important;
+}

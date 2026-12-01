@@ -30,14 +30,14 @@ class ScrollLinkedNavigation extends StatelessWidget {
           }
         });
       }
-      return IgnorePointer(
-        ignoring: position >= 1,
-        child: ExcludeSemantics(
-          excluding: position >= 1,
-          child: FractionalTranslation(
-            translation: Offset(0, position),
-            child: child,
-          ),
+      return Visibility(
+        visible: position < 1,
+        maintainState: true,
+        maintainAnimation: true,
+        maintainSize: true,
+        child: FractionalTranslation(
+          translation: Offset(0, position),
+          child: child,
         ),
       );
     },
@@ -61,7 +61,13 @@ class ScrollVisibility {
     _userScrolling = false;
   }
 
-  ScrollDirection? updateDelta(double delta) {
+  ScrollDirection _revealAtTop() {
+    _distance = -showDistance;
+    return _accepted = ScrollDirection.forward;
+  }
+
+  ScrollDirection? updateDelta(double delta, {bool atTop = false}) {
+    if (atTop && delta < 0) return _revealAtTop();
     if (delta == 0) return null;
     if (_distance.sign != delta.sign) {
       _distance = 0;
@@ -73,6 +79,22 @@ class ScrollVisibility {
     return _accepted;
   }
 
+  ScrollDirection? finish({required bool atTop}) {
+    final direction = atTop ? ScrollDirection.forward : _accepted;
+    reset();
+    return direction;
+  }
+
+  static double settledOffset(
+    double offset,
+    double extent,
+    ScrollDirection? direction,
+  ) =>
+      direction == ScrollDirection.forward ||
+          (direction == null && offset < extent / 2)
+      ? 0
+      : extent;
+
   ScrollDirection? update(ScrollNotification notification) {
     if (notification.metrics.axis != Axis.vertical) return null;
     if (notification.metrics.extentBefore == 0 &&
@@ -82,8 +104,7 @@ class ScrollVisibility {
             notification is ScrollUpdateNotification &&
                 notification.dragDetails != null &&
                 notification.scrollDelta! < 0)) {
-      _distance = -showDistance;
-      return _accepted = ScrollDirection.forward;
+      return _revealAtTop();
     }
     if (notification is ScrollStartNotification) {
       reset();
@@ -92,13 +113,15 @@ class ScrollVisibility {
       _userScrolling = notification.direction != .idle;
     } else if (notification is ScrollUpdateNotification &&
         (notification.dragDetails != null || _userScrolling)) {
-      return updateDelta(notification.scrollDelta!);
+      final metrics = notification.metrics;
+      final before = metrics.pixels - notification.scrollDelta!;
+      // Rubber-band motion at either edge isn't travel through the feed.
+      return updateDelta(
+        metrics.pixels.clamp(metrics.minScrollExtent, metrics.maxScrollExtent) -
+            before.clamp(metrics.minScrollExtent, metrics.maxScrollExtent),
+      );
     } else if (notification is ScrollEndNotification) {
-      final direction = notification.metrics.extentBefore == 0
-          ? ScrollDirection.forward
-          : _accepted;
-      reset();
-      return direction;
+      return finish(atTop: notification.metrics.extentBefore == 0);
     }
     return null;
   }

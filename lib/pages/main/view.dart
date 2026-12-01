@@ -8,7 +8,11 @@ import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/main_layout.dart';
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
+import 'package:PiliPlus/common/widgets/scroll_under_toolbar.dart';
 import 'package:PiliPlus/models/common/nav_bar_config.dart';
+import 'package:PiliPlus/mx/appearance/main_wallpaper.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
+import 'package:PiliPlus/mx/navigation/destination_view.dart';
 import 'package:PiliPlus/pages/home/view.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
@@ -37,6 +41,7 @@ class _MainAppState extends PopScopeState<MainApp>
   late EdgeInsets _padding;
   late ColorScheme _colorScheme;
   Brightness? _brightness;
+  final _navigation = MxConfigBus.instance.revision(.navigation);
 
   @override
   bool get initCanPop => false;
@@ -51,9 +56,19 @@ class _MainAppState extends PopScopeState<MainApp>
     if (PlatformUtils.isDesktop) {
       WindowController.instance.init();
       TrayController.instance.init();
+      _navigation.addListener(_applyTrayPreference);
     }
     if (!Platform.isMacOS) {
       PiliScheme.init();
+    }
+  }
+
+  void _applyTrayPreference() {
+    final tray = TrayController.instance;
+    if (tray.showTrayIcon) {
+      tray.init();
+    } else {
+      tray.dispose();
     }
   }
 
@@ -72,9 +87,6 @@ class _MainAppState extends PopScopeState<MainApp>
           brightness == .dark ? .dark : .light,
         );
       }
-    }
-    if (!_mainController.useSideBar) {
-      _mainController.useBottomNav = MediaQuery.isPortraitOf(context);
     }
   }
 
@@ -115,6 +127,7 @@ class _MainAppState extends PopScopeState<MainApp>
       HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
     }
     if (PlatformUtils.isDesktop) {
+      _navigation.removeListener(_applyTrayPreference);
       WindowController.instance.dispose();
       TrayController.instance.dispose();
     }
@@ -329,30 +342,36 @@ class _MainAppState extends PopScopeState<MainApp>
 
   @override
   Widget build(BuildContext context) {
-    Widget child;
-    if (_mainController.mainTabBarView) {
-      child = TabBarView(
-        controller: _mainController.controller,
-        physics: const NeverScrollableScrollPhysics(),
-        scrollDirection: _mainController.useBottomNav ? .horizontal : .vertical,
-        children: _mainController.navigationBars.map((i) => i.page).toList(),
-      );
-    } else {
-      child = PageView(
-        controller: _mainController.controller,
-        physics: const NeverScrollableScrollPhysics(),
-        children: _mainController.navigationBars.map((i) => i.page).toList(),
-      );
-    }
+    MxConfigScope.watch(context, .navigation);
+    _mainController.useBottomNav =
+        !_mainController.useSideBar && MediaQuery.isPortraitOf(context);
+    final destinations = _mainController.navigationBars;
+    final useBottomNav = _mainController.useBottomNav;
+    final animate = !MediaQuery.disableAnimationsOf(context) &&
+        (useBottomNav || _mainController.mainTabBarView);
+    Widget child = Obx(
+      () => MxDestinationView(
+        destinations: destinations,
+        selected: destinations[_mainController.selectedIndex.value],
+        axis: useBottomNav ? .horizontal : .vertical,
+        animate: animate,
+        builder: (context, page) => page == NavigationBarType.mall
+            ? Padding(
+                padding: EdgeInsets.only(top: _padding.top),
+                child: page.page,
+              )
+            : page.page,
+      ),
+    );
 
     Widget? sideBar;
     Widget? bottomNav;
     final EdgeInsets padding;
     if (_mainController.useBottomNav) {
       final mallKeyboard =
-          MediaQuery.viewInsetsOf(context).bottom > 0 &&
-          _mainController.navigationBars[_mainController.selectedIndex.value] ==
-              NavigationBarType.mall;
+          destinations[_mainController.selectedIndex.value] ==
+              NavigationBarType.mall &&
+          MediaQuery.viewInsetsOf(context).bottom > 0;
       bottomNav = mallKeyboard ? null : _bottomNav;
       if (bottomNav != null) {
         bottomNav = MediaQuery.removePadding(
@@ -361,7 +380,7 @@ class _MainAppState extends PopScopeState<MainApp>
           child: bottomNav,
         );
       }
-      padding = _padding.copyWith(bottom: 0);
+      padding = EdgeInsets.only(left: _padding.left, right: _padding.right);
     } else {
       sideBar = DecoratedBox(
         decoration: BoxDecoration(
@@ -373,17 +392,36 @@ class _MainAppState extends PopScopeState<MainApp>
         ),
         child: _sideBar(),
       );
-      padding = .only(top: _padding.top, right: _padding.right);
+      padding = EdgeInsets.only(right: _padding.right);
     }
 
     child = Material(
-      child: MainLayout(
-        sideBar: sideBar,
-        bottomNav: bottomNav,
-        body: Padding(padding: padding, child: child),
-        onBottomNavHeightChanged: (height) {
-          if (mounted) _mainController.bottomNavHeight.value = height;
-        },
+      child: ValueListenableBuilder(
+        valueListenable: MainWallpaper.instance.selected,
+        builder: (context, file, layout) => Stack(
+          fit: .expand,
+          children: [
+            if (file != null)
+              Obx(
+                () =>
+                    _mainController.navigationBars[_mainController
+                            .selectedIndex
+                            .value] ==
+                        NavigationBarType.mall
+                    ? const SizedBox.shrink()
+                    : MainWallpaperImage(file: file),
+              ),
+            ToolbarWallpaper(visible: file != null, child: layout!),
+          ],
+        ),
+        child: MainLayout(
+          sideBar: sideBar,
+          bottomNav: bottomNav,
+          body: Padding(padding: padding, child: child),
+          onBottomNavHeightChanged: (height) {
+            if (mounted) _mainController.bottomNavHeight.value = height;
+          },
+        ),
       ),
     );
 

@@ -1,7 +1,9 @@
+import 'package:PiliPlus/common/widgets/advanced_materials.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_under_toolbar.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/models/common/search/search_type.dart';
+import 'package:PiliPlus/mx/design/mx_floating_island.dart';
 import 'package:PiliPlus/pages/search/controller.dart';
 import 'package:PiliPlus/pages/search_panel/all/view.dart';
 import 'package:PiliPlus/pages/search_panel/article/view.dart';
@@ -68,19 +70,40 @@ class _SearchResultPageState extends State<SearchResultPage>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final glass = AdvancedMaterials.isEnabled(context);
+    final isDark = colors.brightness == Brightness.dark;
+    final canPop = ModalRoute.of(context)?.impliesAppBarDismissal == true;
+    final capsuleColor = glass
+        ? (isDark
+              ? Color.alphaBlend(
+                  colors.onSecondaryContainer.withValues(alpha: 0.12),
+                  AdvancedMaterials.tint(colors),
+                )
+              : Color.alphaBlend(
+                  Colors.white.withValues(alpha: 0.48),
+                  AdvancedMaterials.tint(colors),
+                ))
+        : colors.surfaceContainerHighest.withValues(alpha: 0.72);
     final appBar = AppBar(
       backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      automaticallyImplyLeading: false,
+      leadingWidth: canPop ? 60 : null,
+      leading: canPop
+          ? const Padding(
+              padding: EdgeInsetsDirectional.only(start: 12),
+              child: Center(child: MxBackIsland()),
+            )
+          : null,
+      titleSpacing: canPop ? 4 : 14,
       systemOverlayStyle:
           theme.appBarTheme.systemOverlayStyle ??
           (theme.brightness == Brightness.dark
               ? SystemUiOverlayStyle.light
               : SystemUiOverlayStyle.dark),
-      shape: Border(
-        bottom: BorderSide(
-          color: theme.dividerColor.withValues(alpha: 0.08),
-          width: 1,
-        ),
-      ),
       title: GestureDetector(
         onTap: () {
           if (_isFromSearch) {
@@ -93,12 +116,39 @@ class _SearchResultPageState extends State<SearchResultPage>
           }
         },
         behavior: HitTestBehavior.opaque,
-        child: SizedBox(
-          width: double.infinity,
-          child: Text(
-            _searchResultController.keyword,
-            style: theme.textTheme.titleMedium,
-            maxLines: 1,
+        child: Container(
+          height: 40,
+          margin: const EdgeInsetsDirectional.only(end: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          decoration: BoxDecoration(
+            color: capsuleColor,
+            borderRadius: const BorderRadius.all(Radius.circular(20)),
+            border: Border.fromBorderSide(
+              glass
+                  ? AdvancedMaterials.glassBorderSide(colors.brightness)
+                  : BorderSide(
+                      color: colors.outlineVariant.withValues(alpha: 0.30),
+                      width: 0.8,
+                    ),
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.search_outlined,
+                size: 18,
+                color: colors.onSurfaceVariant,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _searchResultController.keyword,
+                  style: theme.textTheme.titleMedium,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
           ),
         ),
       ),

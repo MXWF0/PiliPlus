@@ -1,8 +1,6 @@
-import 'dart:math';
-
 import 'package:PiliPlus/common/assets.dart';
-import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
+import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/dialog/report.dart';
 import 'package:PiliPlus/common/widgets/pendant_avatar.dart';
 import 'package:PiliPlus/common/widgets/translucent_row.dart';
@@ -12,6 +10,7 @@ import 'package:PiliPlus/http/reply.dart';
 import 'package:PiliPlus/http/user.dart';
 import 'package:PiliPlus/http/video.dart';
 import 'package:PiliPlus/models/dynamics/result.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/pages/dynamics/controller.dart';
 import 'package:PiliPlus/pages/save_panel/view.dart';
 import 'package:PiliPlus/utils/accounts.dart';
@@ -260,408 +259,275 @@ class AuthorPanel extends StatelessWidget {
     } catch (_) {}
     final commentType = item.basic!.commentType;
 
-    showModalBottomSheet(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      constraints: BoxConstraints(
-        maxWidth: min(640, MediaQuery.shortestSideOf(context)),
-      ),
-      builder: (context1) {
-        final theme = Theme.of(context);
-        final moduleAuthor = item.modules.moduleAuthor!;
-        return Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewPaddingOf(context1).bottom,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              InkWell(
-                onTap: Get.back,
-                borderRadius: Style.bottomSheetRadius,
-                child: SizedBox(
-                  height: 35,
-                  child: Center(
-                    child: Container(
-                      width: 32,
-                      height: 3,
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.outline,
-                        borderRadius: const .all(.circular(1.5)),
-                      ),
-                    ),
-                  ),
-                ),
+    showWeekoActionSheet(
+      context,
+      groups: [
+        WeekoActionGroup(
+          items: [
+            if (bvid != null)
+              WeekoActionItem(
+                leading: const Icon(Icons.watch_later_outlined),
+                title: '稍后再看',
+                onTap: () => UserHttp.toViewLater(bvid: bvid),
               ),
-              if (bvid != null)
-                ListTile(
-                  onTap: () {
-                    Get.back();
-                    UserHttp.toViewLater(bvid: bvid);
-                  },
-                  minLeadingWidth: 0,
-                  leading: const Icon(Icons.watch_later_outlined, size: 19),
-                  title: Text(
-                    '稍后再看',
-                    style: theme.textTheme.titleSmall,
-                  ),
-                ),
-              ListTile(
-                onTap: () {
-                  Get.back();
-                  SavePanel.toSavePanel(item: item);
-                },
-                minLeadingWidth: 0,
-                leading: const Icon(Icons.save_alt, size: 19),
-                title: Text('保存动态', style: theme.textTheme.titleSmall!),
+            WeekoActionItem(
+              leading: const Icon(Icons.save_alt),
+              title: '保存动态',
+              onTap: () => SavePanel.toSavePanel(item: item),
+            ),
+            WeekoActionItem(
+              leading: const Icon(Icons.share_outlined),
+              title: '分享动态',
+              onTap: () => ShareUtils.shareText(
+                '${HttpString.opusBaseUrl}/${item.idStr}',
               ),
-              ListTile(
-                title: Text(
-                  '分享动态',
-                  style: theme.textTheme.titleSmall,
-                ),
-                leading: const Icon(Icons.share_outlined, size: 19),
+            ),
+            if (BiliUtils.isDynOrArticle(commentType) &&
+                item.modules.moduleDynamic?.major?.blocked == null)
+              WeekoActionItem(
+                leading: const Icon(Icons.forward_to_inbox),
+                title: '分享至消息',
                 onTap: () {
-                  Get.back();
-                  ShareUtils.shareText(
-                    '${HttpString.opusBaseUrl}/${item.idStr}',
-                  );
-                },
-                minLeadingWidth: 0,
-              ),
-              if (BiliUtils.isDynOrArticle(commentType) &&
-                  item.modules.moduleDynamic?.major?.blocked == null)
-                ListTile(
-                  title: Text('分享至消息', style: theme.textTheme.titleSmall),
-                  leading: const Icon(Icons.forward_to_inbox, size: 19),
-                  onTap: () {
-                    Get.back();
-                    try {
-                      final isDyn = commentType == 17;
-                      final id = isDyn ? item.idStr : item.basic!.ridStr!;
-                      final source = switch (commentType) {
-                        11 => 2,
-                        12 => 6,
-                        17 => 11,
-                        _ => throw UnsupportedError(commentType.toString()),
-                      };
-                      final moduleDynamic = item.modules.moduleDynamic!;
-                      final title =
-                          moduleDynamic.desc?.text ??
-                          moduleDynamic.major!.opus!.summary!.text!;
-                      final thumb = isDyn
-                          ? moduleAuthor.face
-                          : moduleDynamic.major?.opus?.pics?.firstOrNull?.url;
-                      PageUtils.pmShare(
-                        context,
-                        content: {
-                          "id": id,
-                          "title": title,
-                          "headline": "",
-                          "source": source,
-                          if (thumb?.isNotEmpty == true) "thumb": thumb,
-                          "author": moduleAuthor.name,
-                          "author_id": moduleAuthor.mid.toString(),
-                        },
-                      );
-                    } catch (e) {
-                      SmartDialog.showToast(e.toString());
-                    }
-                  },
-                  minLeadingWidth: 0,
-                ),
-              ListTile(
-                title: Text(
-                  '临时屏蔽：${moduleAuthor.name}',
-                  style: theme.textTheme.titleSmall,
-                ),
-                leading: const Icon(Icons.visibility_off_outlined, size: 19),
-                onTap: () {
-                  Get.back();
-                  onBlock?.call();
                   try {
-                    Get.find<DynamicsController>().tempBannedList.add(
-                      moduleAuthor.mid!,
-                    );
-                    SmartDialog.showToast(
-                      '已临时屏蔽${moduleAuthor.name}(${moduleAuthor.mid!})，重启恢复',
-                    );
-                  } catch (_) {}
-                },
-                minLeadingWidth: 0,
-              ),
-              if (kDebugMode || moduleAuthor.mid == Accounts.main.mid) ...[
-                ListTile(
-                  onTap: () {
-                    Get.back();
-                    RequestUtils.checkCreatedDyn(
-                      id: item.idStr,
-                      isManual: true,
-                    );
-                  },
-                  minLeadingWidth: 0,
-                  leading: const Icon(CustomIcons.shield_published, size: 19),
-                  title: Text('检查动态', style: theme.textTheme.titleSmall!),
-                ),
-                if (onSetTop != null)
-                  ListTile(
-                    onTap: () {
-                      Get.back();
-                      onSetTop!(moduleAuthor.isTop ?? false, item.idStr);
-                    },
-                    minLeadingWidth: 0,
-                    leading: const Icon(Icons.vertical_align_top, size: 19),
-                    title: Text(
-                      '${moduleAuthor.isTop == true ? '取消' : ''}置顶',
-                      style: theme.textTheme.titleSmall!,
-                    ),
-                  ),
-                if (onSetReplySubject != null)
-                  ListTile(
-                    onTap: () async {
-                      Get.back();
-                      final res = await ReplyHttp.replyInteraction(
-                        oid: item.basic!.commentIdStr!,
-                        type: commentType!,
-                      );
-                      if (res case Success(:final response)) {
-                        if (context.mounted) {
-                          showDialog(
-                            context: context,
-                            builder: (context) {
-                              final selection = response.upReplySelection;
-                              final enableSelection = selection.status == 1;
-
-                              final reply = response.upReply;
-                              final enableReply = reply.status == 1;
-
-                              return SimpleDialog(
-                                clipBehavior: .hardEdge,
-                                contentPadding: const .symmetric(vertical: 12),
-                                children: [
-                                  ListTile(
-                                    dense: true,
-                                    enabled: selection.canModify,
-                                    title: Text(
-                                      '${enableSelection ? '停止' : '开启'}评论精选',
-                                      style: const TextStyle(fontSize: 14),
-                                    ),
-                                    onTap: () {
-                                      Get.back();
-                                      onSetReplySubject!(
-                                        enableSelection ? 2 : 1,
-                                      );
-                                    },
-                                  ),
-                                  ListTile(
-                                    dense: true,
-                                    enabled: reply.canModify,
-                                    title: Text(
-                                      '${enableReply ? '关闭' : '恢复'}评论',
-                                      style: const TextStyle(fontSize: 14),
-                                    ),
-                                    onTap: () {
-                                      Get.back();
-                                      onSetReplySubject!(enableReply ? 3 : 4);
-                                    },
-                                  ),
-                                ],
-                              );
-                            },
-                          );
-                        }
-                      } else {
-                        res.toast();
-                      }
-                    },
-                    minLeadingWidth: 0,
-                    leading: const Icon(
-                      Icons.mark_unread_chat_alt_outlined,
-                      size: 19,
-                    ),
-                    title: Text(
-                      '互动设置',
-                      style: theme.textTheme.titleSmall!,
-                    ),
-                  ),
-                if (onSetPubSetting != null)
-                  ListTile(
-                    onTap: () {
-                      Get.back();
-
-                      final isPrivate = moduleAuthor.badgeText != null;
-                      Future<void> onTap() async {
-                        Get.back();
-                        if ((await onSetPubSetting!(
-                          isPrivate,
-                          item.idStr,
-                        )).isSuccess) {
-                          if (context.mounted) {
-                            (context as Element).markNeedsBuild();
-                          }
-                        }
-                      }
-
-                      showDialog(
-                        context: context,
-                        builder: (context) => SimpleDialog(
-                          clipBehavior: Clip.hardEdge,
-                          contentPadding: const .symmetric(vertical: 12),
-                          children: [
-                            ListTile(
-                              dense: true,
-                              enabled: isPrivate,
-                              title: const Text(
-                                '所有用户可见',
-                                style: TextStyle(fontSize: 14),
-                              ),
-                              onTap: onTap,
-                            ),
-                            ListTile(
-                              dense: true,
-                              enabled: !isPrivate,
-                              title: const Text(
-                                '仅自己可见',
-                                style: TextStyle(fontSize: 14),
-                              ),
-                              onTap: onTap,
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                    minLeadingWidth: 0,
-                    leading: const Icon(Icons.visibility, size: 19),
-                    title: Text('可见范围', style: theme.textTheme.titleSmall!),
-                  ),
-                if (onEdit != null)
-                  ListTile(
-                    onTap: () {
-                      Get.back();
-                      onEdit!();
-                    },
-                    minLeadingWidth: 0,
-                    leading: const Icon(Icons.edit_note, size: 19),
-                    title: Text('编辑动态', style: theme.textTheme.titleSmall!),
-                  ),
-                if (onRemove != null)
-                  ListTile(
-                    onTap: () {
-                      Get.back();
-                      showDialog(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          title: const Text('确定删除该动态?'),
-                          actions: [
-                            TextButton(
-                              onPressed: Get.back,
-                              child: Text(
-                                '取消',
-                                style: TextStyle(
-                                  color: theme.colorScheme.outline,
-                                ),
-                              ),
-                            ),
-                            TextButton(
-                              onPressed: () {
-                                Get.back();
-                                onRemove!(item.idStr);
-                              },
-                              child: const Text('确定'),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                    minLeadingWidth: 0,
-                    leading: Icon(
-                      Icons.delete_outline,
-                      color: theme.colorScheme.error,
-                      size: 19,
-                    ),
-                    title: Text(
-                      '删除',
-                      style: theme.textTheme.titleSmall!.copyWith(
-                        color: theme.colorScheme.error,
-                      ),
-                    ),
-                  ),
-              ],
-              if (!Accounts.main.isLogin)
-                ListTile(
-                  title: Text(
-                    '屏蔽',
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: theme.colorScheme.error,
-                    ),
-                  ),
-                  leading: Icon(
-                    Icons.error_outline_outlined,
-                    size: 19,
-                    color: theme.colorScheme.error,
-                  ),
-                  onTap: () {
-                    Get.back();
-                    Pref.setBlackMid(moduleAuthor.mid!);
-                    SmartDialog.showToast('屏蔽成功');
-                  },
-                  minLeadingWidth: 0,
-                )
-              else
-                ListTile(
-                  title: Text(
-                    '举报',
-                    style: theme.textTheme.titleSmall!.copyWith(
-                      color: theme.colorScheme.error,
-                    ),
-                  ),
-                  leading: Icon(
-                    Icons.error_outline_outlined,
-                    size: 19,
-                    color: theme.colorScheme.error,
-                  ),
-                  onTap: () {
-                    Get.back();
-                    autoWrapReportDialog(
+                    final isDyn = commentType == 17;
+                    final id = isDyn ? item.idStr : item.basic!.ridStr!;
+                    final source = switch (commentType) {
+                      11 => 2,
+                      12 => 6,
+                      17 => 11,
+                      _ => throw UnsupportedError(commentType.toString()),
+                    };
+                    final moduleDynamic = item.modules.moduleDynamic!;
+                    final moduleAuthor = item.modules.moduleAuthor!;
+                    final title =
+                        moduleDynamic.desc?.text ??
+                        moduleDynamic.major!.opus!.summary!.text!;
+                    final thumb = isDyn
+                        ? moduleAuthor.face
+                        : moduleDynamic.major?.opus?.pics?.firstOrNull?.url;
+                    PageUtils.pmShare(
                       context,
-                      mid: () => moduleAuthor.mid!,
-                      ReportOptions.dynamicReport,
-                      (reasonType, reasonDesc, banUid) {
-                        if (banUid) {
-                          VideoHttp.relationMod(
-                            mid: moduleAuthor.mid!,
-                            act: 5,
-                            reSrc: 11,
-                          );
-                        }
-                        return UserHttp.dynamicReport(
-                          mid: moduleAuthor.mid!,
-                          dynId: item.idStr,
-                          reasonType: reasonType,
-                          reasonDesc: reasonDesc,
-                        );
+                      content: {
+                        "id": id,
+                        "title": title,
+                        "headline": "",
+                        "source": source,
+                        if (thumb?.isNotEmpty == true) "thumb": thumb,
+                        "author": moduleAuthor.name,
+                        "author_id": moduleAuthor.mid.toString(),
                       },
                     );
-                  },
-                  minLeadingWidth: 0,
-                ),
-              const Divider(thickness: 0.1, height: 1),
-              ListTile(
-                onTap: Get.back,
-                minLeadingWidth: 0,
-                dense: true,
-                title: Text(
-                  '取消',
-                  style: TextStyle(color: theme.colorScheme.outline),
-                  textAlign: TextAlign.center,
+                  } catch (e) {
+                    SmartDialog.showToast(e.toString());
+                  }
+                },
+              ),
+          ],
+        ),
+        if (kDebugMode || item.modules.moduleAuthor!.mid == Accounts.main.mid)
+          WeekoActionGroup(
+            title: '动态管理',
+            items: [
+              WeekoActionItem(
+                leading: const Icon(CustomIcons.shield_published),
+                title: '检查动态',
+                onTap: () => RequestUtils.checkCreatedDyn(
+                  id: item.idStr,
+                  isManual: true,
                 ),
               ),
+              if (onSetTop != null)
+                WeekoActionItem(
+                  leading: const Icon(Icons.vertical_align_top),
+                  title: '${item.modules.moduleAuthor!.isTop == true ? '取消' : ''}置顶',
+                  onTap: () => onSetTop!(
+                    item.modules.moduleAuthor!.isTop ?? false,
+                    item.idStr,
+                  ),
+                ),
+              if (onSetReplySubject != null)
+                WeekoActionItem(
+                  leading: const Icon(Icons.mark_unread_chat_alt_outlined),
+                  title: '互动设置',
+                  onTap: () async {
+                    final res = await ReplyHttp.replyInteraction(
+                      oid: item.basic!.commentIdStr!,
+                      type: commentType!,
+                    );
+                    if (res case Success(:final response)) {
+                      if (context.mounted) {
+                        final selection = response.upReplySelection;
+                        final enableSelection = selection.status == 1;
+                        final reply = response.upReply;
+                        final enableReply = reply.status == 1;
+                        showWeekoActionSheet(
+                          context,
+                          title: '互动设置',
+                          groups: [
+                            WeekoActionGroup(
+                              items: [
+                                WeekoActionItem(
+                                  enabled: selection.canModify,
+                                  title: '${enableSelection ? '停止' : '开启'}评论精选',
+                                  subtitle: enableSelection ? '当前已开启' : null,
+                                  trailing: enableSelection
+                                      ? const Icon(Icons.check_rounded, size: 18)
+                                      : null,
+                                  onTap: () => onSetReplySubject!(
+                                    enableSelection ? 2 : 1,
+                                  ),
+                                ),
+                                WeekoActionItem(
+                                  enabled: reply.canModify,
+                                  title: '${enableReply ? '关闭' : '恢复'}评论',
+                                  subtitle: enableReply ? '当前已开启' : '当前已关闭',
+                                  trailing: enableReply
+                                      ? const Icon(Icons.check_rounded, size: 18)
+                                      : null,
+                                  onTap: () => onSetReplySubject!(
+                                    enableReply ? 3 : 4,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        );
+                      }
+                    } else {
+                      res.toast();
+                    }
+                  },
+                ),
+              if (onSetPubSetting != null)
+                WeekoActionItem(
+                  leading: const Icon(Icons.visibility),
+                  title: '可见范围',
+                  onTap: () {
+                    final moduleAuthor = item.modules.moduleAuthor!;
+                    final isPrivate = moduleAuthor.badgeText != null;
+                    Future<void> onTap() async {
+                      if ((await onSetPubSetting!(
+                        isPrivate,
+                        item.idStr,
+                      )).isSuccess) {
+                        if (context.mounted) {
+                          (context as Element).markNeedsBuild();
+                        }
+                      }
+                    }
+
+                    showWeekoActionSheet(
+                      context,
+                      title: '可见范围',
+                      groups: [
+                        WeekoActionGroup(
+                          items: [
+                            WeekoActionItem(
+                              enabled: isPrivate,
+                              title: '所有用户可见',
+                              trailing: !isPrivate
+                                  ? const Icon(Icons.check_rounded, size: 18)
+                                  : null,
+                              onTap: onTap,
+                            ),
+                            WeekoActionItem(
+                              enabled: !isPrivate,
+                              title: '仅自己可见',
+                              trailing: isPrivate
+                                  ? const Icon(Icons.check_rounded, size: 18)
+                                  : null,
+                              onTap: onTap,
+                            ),
+                          ],
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              if (onEdit != null)
+                WeekoActionItem(
+                  leading: const Icon(Icons.edit_note),
+                  title: '编辑动态',
+                  onTap: onEdit!,
+                ),
             ],
           ),
-        );
-      },
+        WeekoActionGroup(
+          items: [
+            WeekoActionItem(
+              leading: const Icon(Icons.visibility_off_outlined),
+              title: '临时屏蔽：${item.modules.moduleAuthor!.name}',
+              onTap: () {
+                final moduleAuthor = item.modules.moduleAuthor!;
+                onBlock?.call();
+                try {
+                  Get.find<DynamicsController>().tempBannedList.add(
+                    moduleAuthor.mid!,
+                  );
+                  SmartDialog.showToast(
+                    '已临时屏蔽${moduleAuthor.name}(${moduleAuthor.mid!})，重启恢复',
+                  );
+                } catch (_) {}
+              },
+            ),
+            if ((kDebugMode ||
+                    item.modules.moduleAuthor!.mid == Accounts.main.mid) &&
+                onRemove != null)
+              WeekoActionItem(
+                leading: const Icon(Icons.delete_outline),
+                title: '删除',
+                destructive: true,
+                onTap: () => showConfirmDialog(
+                  context: context,
+                  title: const Text('删除动态'),
+                  content: const Text('确定删除这条动态吗？'),
+                  confirmLabel: '删除',
+                  destructive: true,
+                  onConfirm: () => onRemove!(item.idStr),
+                ),
+              ),
+            if (!Accounts.main.isLogin)
+              WeekoActionItem(
+                leading: const Icon(Icons.error_outline_outlined),
+                title: '屏蔽',
+                destructive: true,
+                onTap: () {
+                  Pref.setBlackMid(item.modules.moduleAuthor!.mid!);
+                  SmartDialog.showToast('屏蔽成功');
+                },
+              )
+            else
+              WeekoActionItem(
+                leading: const Icon(Icons.error_outline_outlined),
+                title: '举报',
+                destructive: true,
+                onTap: () {
+                  final moduleAuthor = item.modules.moduleAuthor!;
+                  autoWrapReportDialog(
+                    context,
+                    mid: () => moduleAuthor.mid!,
+                    ReportOptions.dynamicReport,
+                    (reasonType, reasonDesc, banUid) {
+                      if (banUid) {
+                        VideoHttp.relationMod(
+                          mid: moduleAuthor.mid!,
+                          act: 5,
+                          reSrc: 11,
+                        );
+                      }
+                      return UserHttp.dynamicReport(
+                        mid: moduleAuthor.mid!,
+                        dynId: item.idStr,
+                        reasonType: reasonType,
+                        reasonDesc: reasonDesc,
+                      );
+                    },
+                  );
+                },
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

@@ -4,13 +4,18 @@ import 'dart:typed_data';
 import 'package:PiliPlus/models/model_owner.dart';
 import 'package:PiliPlus/models/user/danmaku_rule_adapter.dart';
 import 'package:PiliPlus/models/user/info.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
+import 'package:PiliPlus/mx/stats/watch_stats_store.dart';
+import 'package:PiliPlus/mx/storage/settings_snapshot.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/accounts/account_adapter.dart';
 import 'package:PiliPlus/utils/accounts/account_type_adapter.dart';
 import 'package:PiliPlus/utils/accounts/cookie_jar_adapter.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/set_int_adapter.dart';
+import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:PiliPlus/mx/config/default_settings.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:path/path.dart' as path;
@@ -22,7 +27,8 @@ abstract final class GStorage {
   static late final Box<dynamic> setting;
   static late final Box<dynamic> video;
   static late final Box<int> watchProgress;
-  static late final Box<Uint8List>? reply;
+  static Box<Uint8List>? reply;
+  static bool _opened = false;
 
   static Future<void> init() async {
     Hive.init(path.join(appSupportDirPath, 'hive'));
@@ -64,7 +70,22 @@ abstract final class GStorage {
       ).then((res) => watchProgress = res),
     ]);
 
-    if (Pref.saveReply) {
+    if (setting.isEmpty) {
+      await setting.putAll(
+        Map<String, dynamic>.from(defaultSettings['setting'] as Map),
+      );
+      if (video.isEmpty) {
+        await video.putAll(
+          Map<String, dynamic>.from(defaultSettings['video'] as Map),
+        );
+      }
+    }
+    _opened = true;
+    await _ensureReplyBox();
+  }
+
+  static Future<void> _ensureReplyBox() async {
+    if (_opened && Pref.saveReply && reply == null) {
       reply = await Hive.openBox<Uint8List>(
         'reply',
         keyComparator: _intStrDescKeyComparator,
@@ -72,14 +93,19 @@ abstract final class GStorage {
           return deletedEntries > 10;
         },
       );
-    } else {
-      reply = null;
     }
+  }
+
+  static Future<void> putSetting(String key, Object? value) async {
+    await setting.put(key, value);
+    if (key == SettingBoxKey.saveReply) await _ensureReplyBox();
+    MxConfigBus.instance.notifyKey(key);
   }
 
   static String exportAllSettings() {
     return Utils.jsonEncoder.convert({
-      setting.name: setting.toMap(),
+      setting.name: setting.toMap()
+        ..removeWhere((key, _) => localSettingsKeys.contains(key)),
       video.name: video.toMap(),
     });
   }
@@ -89,11 +115,20 @@ abstract final class GStorage {
 
   static Future<List<void>> importAllJsonSettings(
     Map<String, dynamic> map,
-  ) {
-    return Future.wait([
-      setting.clear().then((_) => setting.putAll(map[setting.name])),
-      video.clear().then((_) => video.putAll(map[video.name])),
+  ) async {
+    final settings = readSettingsBox(map[setting.name], setting.name);
+    final videoSettings = readSettingsBox(map[video.name], video.name);
+    for (final key in localSettingsKeys) {
+      settings.remove(key);
+      if (setting.containsKey(key)) settings[key] = setting.get(key);
+    }
+    final result = await Future.wait([
+      setting.clear().then((_) => setting.putAll(settings)),
+      video.clear().then((_) => video.putAll(videoSettings)),
     ]);
+    await _ensureReplyBox();
+    MxConfigBus.instance.notifyAll();
+    return result;
   }
 
   static void regAdapter() {
@@ -123,6 +158,7 @@ abstract final class GStorage {
 
   static Future<List<void>> close() {
     return Future.wait([
+      WatchStatsStore.instance.close(),
       userInfo.close(),
       historyWord.close(),
       localCache.close(),
@@ -136,6 +172,7 @@ abstract final class GStorage {
 
   static Future<List<void>> clear() {
     return Future.wait([
+      WatchStatsStore.instance.clear(),
       userInfo.clear(),
       historyWord.clear(),
       localCache.clear(),

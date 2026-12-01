@@ -10,9 +10,10 @@ import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart'
 import 'package:material_ui/material_ui.dart';
 
 mixin DynMixin {
-  late final dynGridDelegate = SliverSimpleGridDelegateWithMaxCrossAxisExtent_(
-    maxCrossAxisExtent: Grid.smallCardWidth * 2,
-  );
+  SliverSimpleGridDelegateWithMaxCrossAxisExtent_ get dynGridDelegate =>
+      SliverSimpleGridDelegateWithMaxCrossAxisExtent_(
+        maxCrossAxisExtent: Grid.smallCardWidth * 2,
+      );
 
   Widget buildPage(Widget child) {
     if (GlobalData().dynamicsWaterfallFlow) {
@@ -24,13 +25,14 @@ mixin DynMixin {
     );
   }
 
-  late final skeDelegate = SliverGridDelegateWithExtentAndRatio(
-    crossAxisSpacing: 4,
-    mainAxisSpacing: 4,
-    maxCrossAxisExtent: Grid.smallCardWidth * 2,
-    childAspectRatio: Style.aspectRatio,
-    mainAxisExtent: 50,
-  );
+  SliverGridDelegateWithExtentAndRatio get skeDelegate =>
+      SliverGridDelegateWithExtentAndRatio(
+        crossAxisSpacing: 4,
+        mainAxisSpacing: 4,
+        maxCrossAxisExtent: Grid.smallCardWidth * 2,
+        childAspectRatio: Style.aspectRatio,
+        mainAxisExtent: 50,
+      );
 
   Widget get dynSkeleton {
     if (GlobalData().dynamicsWaterfallFlow) {

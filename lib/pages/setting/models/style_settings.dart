@@ -9,8 +9,6 @@ import 'package:PiliPlus/common/widgets/emote_tooltip.dart'
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/pendant_avatar.dart';
 import 'package:PiliPlus/common/widgets/scale_app.dart';
-import 'package:PiliPlus/common/widgets/scroll_physics.dart'
-    show kSpringDescription;
 import 'package:PiliPlus/common/widgets/stateful_builder.dart';
 import 'package:PiliPlus/models/common/bar_hide_type.dart';
 import 'package:PiliPlus/models/common/dynamic/dynamic_badge_mode.dart';
@@ -23,6 +21,9 @@ import 'package:PiliPlus/models/common/nav_bar_config.dart';
 import 'package:PiliPlus/models/common/page_transition.dart';
 import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
 import 'package:PiliPlus/models/common/theme/theme_type.dart';
+import 'package:PiliPlus/mx/appearance/main_wallpaper.dart';
+import 'package:PiliPlus/mx/appearance/wallpaper_settings.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/pages/mine/controller.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
@@ -36,7 +37,6 @@ import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/utils/extension/file_ext.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
-import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -44,6 +44,7 @@ import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
+import 'package:PiliPlus/mx/design/theme_reveal.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -65,7 +66,6 @@ List<SettingsModel> get styleSettings => [
       leading: Icon(Icons.donut_large_rounded),
       setKey: SettingBoxKey.showTrayIcon,
       defaultVal: true,
-      needReboot: true,
     ),
   ],
   if (Platform.isLinux) _useSSDModel(),
@@ -83,7 +83,6 @@ List<SettingsModel> get styleSettings => [
     leading: Icon(Icons.chrome_reader_mode_outlined),
     setKey: SettingBoxKey.useSideBar,
     defaultVal: false,
-    needReboot: true,
   ),
   const SwitchModel(
     title: '隐藏侧边栏文字',
@@ -91,7 +90,6 @@ List<SettingsModel> get styleSettings => [
     leading: Icon(Icons.label_off_outlined),
     setKey: SettingBoxKey.hideSideBarLabel,
     defaultVal: false,
-    needReboot: true,
   ),
   NormalModel(
     title: 'App字体设置',
@@ -105,12 +103,27 @@ List<SettingsModel> get styleSettings => [
     leading: const Icon(Icons.zoom_in_outlined),
     onTap: _showUiScaleDialog,
   ),
+  NormalModel(
+    title: '自定义背景',
+    subtitleChanges: MainWallpaper.instance.selected,
+    getSubtitle: () => MainWallpaper.instance.selected.value == null
+        ? '为首页、动态和「我的」选择图片'
+        : '已设置背景',
+    leading: const Icon(Icons.wallpaper_outlined),
+    onTap: (context, _) {
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const WallpaperSettings(),
+      );
+    },
+  ),
   const SwitchModel(
     title: '首页切换页面动画',
+    subtitle: '使用侧栏时滑动切换页面',
     leading: Icon(Icons.home_outlined),
     setKey: SettingBoxKey.mainTabBarView,
     defaultVal: false,
-    needReboot: true,
   ),
   if (PlatformUtils.isDesktop)
     const SwitchModel(
@@ -118,7 +131,6 @@ List<SettingsModel> get styleSettings => [
       leading: Icon(Icons.refresh),
       setKey: SettingBoxKey.showRefreshFAB,
       defaultVal: true,
-      needReboot: true,
     ),
   NormalModel(
     title: '页面过渡动画',
@@ -136,7 +148,6 @@ List<SettingsModel> get styleSettings => [
     leading: Icon(Icons.auto_fix_high),
     setKey: SettingBoxKey.optTabletNav,
     defaultVal: true,
-    needReboot: true,
   ),
   const SwitchModel(
     title: 'MD3样式底栏',
@@ -144,14 +155,12 @@ List<SettingsModel> get styleSettings => [
     leading: Icon(Icons.design_services_outlined),
     setKey: SettingBoxKey.enableMYBar,
     defaultVal: true,
-    needReboot: true,
   ),
   const SwitchModel(
     title: '悬浮底栏',
     leading: Icon(MdiIcons.soundbar),
     setKey: SettingBoxKey.floatingNavBar,
     defaultVal: true,
-    needReboot: true,
   ),
   SwitchModel(
     title: '显示粉丝勋章',
@@ -199,7 +208,6 @@ List<SettingsModel> get styleSettings => [
     leading: const Icon(Icons.view_array_outlined),
     setKey: SettingBoxKey.dynamicsWaterfallFlow,
     defaultVal: Pref.horizontalScreen,
-    needReboot: true,
   ),
   PopupModel(
     title: '动态页UP主显示位置',
@@ -207,10 +215,10 @@ List<SettingsModel> get styleSettings => [
     value: () => Pref.upPanelPosition,
     items: UpPanelPosition.values,
     onSelected: (value, setState) {
-      GStorage.setting
-          .put(SettingBoxKey.upPanelPosition, value.index)
-          .whenComplete(setState);
-      SmartDialog.showToast('重启生效');
+      GStorage.putSetting(
+        SettingBoxKey.upPanelPosition,
+        value.index,
+      ).whenComplete(setState);
     },
   ),
   const SwitchModel(
@@ -218,14 +226,12 @@ List<SettingsModel> get styleSettings => [
     leading: Icon(Icons.people_alt_outlined),
     setKey: SettingBoxKey.dynamicsShowAllFollowedUp,
     defaultVal: false,
-    needReboot: true,
   ),
   const SwitchModel(
     title: '动态页展开正在直播UP列表',
     leading: Icon(Icons.live_tv),
     setKey: SettingBoxKey.expandDynLivePanel,
     defaultVal: false,
-    needReboot: true,
   ),
   PopupModel(
     title: '动态未读标记',
@@ -254,10 +260,10 @@ List<SettingsModel> get styleSettings => [
     value: () => Pref.barHideType,
     items: BarHideType.values,
     onSelected: (value, setState) {
-      GStorage.setting
-          .put(SettingBoxKey.barHideType, value.index)
-          .whenComplete(setState);
-      SmartDialog.showToast('重启生效');
+      GStorage.putSetting(
+        SettingBoxKey.barHideType,
+        value.index,
+      ).whenComplete(setState);
     },
   ),
   NormalModel(
@@ -279,7 +285,6 @@ List<SettingsModel> get styleSettings => [
     leading: const Icon(Icons.vertical_align_top_outlined),
     setKey: SettingBoxKey.hideTopBar,
     defaultVal: PlatformUtils.isMobile,
-    needReboot: true,
   ),
   SwitchModel(
     title: '首页底栏收起',
@@ -287,7 +292,6 @@ List<SettingsModel> get styleSettings => [
     leading: const Icon(Icons.vertical_align_bottom_outlined),
     setKey: SettingBoxKey.hideBottomBar,
     defaultVal: PlatformUtils.isMobile,
-    needReboot: true,
   ),
   NormalModel(
     onTap: (context, setState) => _showQualityDialog(
@@ -388,16 +392,29 @@ List<SettingsModel> get styleSettings => [
     value: () => Pref.defaultHomePage,
     items: NavigationBarType.values,
     onSelected: (value, setState) {
-      GStorage.setting
-          .put(SettingBoxKey.defaultHomePage, value.index)
-          .whenComplete(setState);
-      SmartDialog.showToast('重启生效');
+      GStorage.putSetting(
+        SettingBoxKey.defaultHomePage,
+        value.index,
+      ).whenComplete(setState);
     },
   ),
   const NormalModel(
     title: '滑动动画弹簧参数',
     leading: Icon(Icons.chrome_reader_mode_outlined),
     onTap: _showSpringDialog,
+  ),
+  NormalModel(
+    onTap: (context, setState) => Get.toNamed(
+      '/barSetting',
+      arguments: {
+        'key': SettingBoxKey.navBarSort,
+        'defaultBars': NavigationBarType.defaultOrder,
+        'title': '导航栏顺序',
+        'requireAll': true,
+      },
+    ),
+    title: '导航栏顺序',
+    leading: const Icon(Icons.reorder),
   ),
   NormalModel(
     onTap: (context, setState) => Get.toNamed(
@@ -648,7 +665,7 @@ void _showSpringDialog(BuildContext context, _) {
           onPressed: () {
             Get.back();
             GStorage.setting.delete(SettingBoxKey.springDescription);
-            SmartDialog.showToast('重置成功，重启生效');
+            SmartDialog.showToast('已重置');
           },
           child: const Text('重置'),
         ),
@@ -668,11 +685,6 @@ void _showSpringDialog(BuildContext context, _) {
               final res = springDescription.map(double.parse).toList();
               Get.back();
               GStorage.setting.put(SettingBoxKey.springDescription, res);
-              kSpringDescription = SpringDescription(
-                mass: res[0],
-                stiffness: res[1],
-                damping: res[2],
-              );
               SmartDialog.showToast('设置成功');
             } catch (e) {
               SmartDialog.showToast(e.toString());
@@ -741,7 +753,7 @@ Future<void> _showCardWidthDialog(
       SettingBoxKey.recommendCardWidth: res.$1,
       SettingBoxKey.smallCardWidth: res.$2,
     });
-    SmartDialog.showToast('重启生效');
+    MxConfigBus.instance.notifyKey(SettingBoxKey.smallCardWidth);
     setState();
   }
 }
@@ -866,12 +878,14 @@ Future<void> _showToastDialog(
 }
 
 void _setThemeType(ThemeType value, VoidCallback setState) {
-  try {
-    Get.find<MineController>().themeType.value = value;
-  } catch (_) {}
-  GStorage.setting.put(SettingBoxKey.themeMode, value.index);
-  Get.changeThemeMode(ThemeUtils.themeMode = value.toThemeMode);
-  setState();
+  ThemeReveal.change(value.toThemeMode, () {
+    try {
+      Get.find<MineController>().themeType.value = value;
+    } catch (_) {}
+    GStorage.setting.put(SettingBoxKey.themeMode, value.index);
+    Get.changeThemeMode(ThemeUtils.themeMode = value.toThemeMode);
+    setState();
+  });
 }
 
 NormalModel _useSSDModel() {
@@ -908,8 +922,8 @@ Widget _themeTrailing(ThemeData theme) {
   return SizedBox.square(
     dimension: 20,
     child: ColorPalette(
-      colorScheme: color.asColorSchemeSeed(
-        Pref.schemeVariant,
+      colorScheme: Pref.paletteStyle.buildColorScheme(
+        color,
         theme.brightness,
       ),
       selected: false,
@@ -939,11 +953,10 @@ Future<void> _showMineTabsDialog(
     ),
   );
   if (res != null) {
-    await GStorage.setting.put(
+    await GStorage.putSetting(
       SettingBoxKey.mineTabs,
       res.map((item) => item.index).toList(),
     );
-    SmartDialog.showToast('重启生效');
     setState();
   }
 }

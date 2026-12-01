@@ -50,6 +50,13 @@ class _PlDanmakuState extends State<PlDanmaku> {
       widget.cid,
       playerController,
       widget.isFileSource,
+      () {
+        _controller?.clear();
+        latestAddedPosition = -1;
+        videoPositionListen(
+          Duration(milliseconds: playerController.positionInMilliseconds),
+        );
+      },
     );
     if (playerController.enableShowDanmaku.value) {
       if (widget.isFileSource) {
@@ -117,7 +124,7 @@ class _PlDanmakuState extends State<PlDanmaku> {
       final blockColorful = DanmakuOptions.blockColorful;
       final danmakuWeight = DanmakuOptions.danmakuWeight;
       for (DanmakuElem e in currentDanmakuList) {
-        if (e.weight < danmakuWeight) continue;
+        if (!e.isSelf && e.weight < danmakuWeight) continue;
         if (e.mode == 7) {
           try {
             _controller!.addDanmaku(

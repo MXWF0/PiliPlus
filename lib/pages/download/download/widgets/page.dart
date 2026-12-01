@@ -1,10 +1,11 @@
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
-import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/select_mask.dart';
 import 'package:PiliPlus/models_new/download/download_info.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
+import 'package:PiliPlus/mx/media/offline_export_menu.dart';
 import 'package:PiliPlus/pages/common/multi_select/base.dart';
 import 'package:PiliPlus/pages/download/detail/view.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
@@ -50,18 +51,59 @@ class PageInfoItem<T extends MultiSelectData> extends StatelessWidget {
 
     void onLongPress() => enableMultiSelect
         ? null
-        : showDialog(
-            context: context,
-            builder: (context) => SimpleDialog(
-              clipBehavior: Clip.hardEdge,
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              children: [
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    showConfirmDialog(
+        : showWeekoActionSheet(
+            context,
+            title: pageInfo.title,
+            groups: [
+              if (pageInfo.entries.length == 1)
+                WeekoActionGroup(
+                  title: '离线导出',
+                  items: offlineExportActionItems(
+                    context,
+                    pageInfo.entries.first,
+                  ),
+                ),
+              WeekoActionGroup(
+                title: '信息与更新',
+                items: [
+                  WeekoActionItem(
+                    leading: const Icon(Icons.subtitles_outlined),
+                    title: '更新弹幕',
+                    onTap: () => updatePageDm(pageInfo),
+                  ),
+                  WeekoActionItem(
+                    leading: const Icon(Icons.bolt_outlined),
+                    title: '更新片段',
+                    onTap: () => updatePageSeg(pageInfo),
+                  ),
+                  WeekoActionItem(
+                    leading: const Icon(Icons.video_collection_outlined),
+                    title: '更新合集信息',
+                    onTap: () => updatePageSeasonInfo(pageInfo),
+                  ),
+                  WeekoActionItem(
+                    leading: const Icon(Icons.tune_rounded),
+                    title: '更新音量均衡',
+                    onTap: () => updatePageVolume(pageInfo),
+                  ),
+                  WeekoActionItem(
+                    leading: const Icon(Icons.sync_rounded),
+                    title: '更新字幕、分段信息',
+                    onTap: () => updatePagePlayInfo(pageInfo),
+                  ),
+                ],
+              ),
+              WeekoActionGroup(
+                items: [
+                  WeekoActionItem(
+                    leading: const Icon(Icons.delete_outline),
+                    title: '删除',
+                    destructive: true,
+                    onTap: () => showConfirmDialog(
                       context: context,
                       title: const Text('确定删除？'),
+                      confirmLabel: '删除',
+                      destructive: true,
                       onConfirm: () async {
                         await GStorage.watchProgress.deleteAll(
                           pageInfo.entries.map((e) => e.cid.toString()),
@@ -70,47 +112,11 @@ class PageInfoItem<T extends MultiSelectData> extends StatelessWidget {
                           pageDirPath: pageInfo.dirPath,
                         );
                       },
-                    );
-                  },
-                  child: const Text('删除'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updatePageDm(pageInfo);
-                  },
-                  child: const Text('更新弹幕'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updatePageSeg(pageInfo);
-                  },
-                  child: const Text('更新片段'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updatePageSeasonInfo(pageInfo);
-                  },
-                  child: const Text('更新合集信息'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updatePageVolume(pageInfo);
-                  },
-                  child: const Text('更新音量均衡'),
-                ),
-                DialogOption(
-                  onPressed: () {
-                    Get.back();
-                    updatePagePlayInfo(pageInfo);
-                  },
-                  child: const Text('更新字幕、分段信息'),
-                ),
-              ],
-            ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           );
 
     return Material(

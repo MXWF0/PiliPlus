@@ -1,12 +1,20 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
+import 'package:PiliPlus/common/widgets/scroll_under_toolbar.dart'
+    show ToolbarWallpaper;
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/dynamic/dynamics_type.dart';
 import 'package:PiliPlus/models/common/dynamic/up_panel_position.dart';
 import 'package:PiliPlus/models/dynamics/up.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
+import 'package:PiliPlus/mx/design/mx_floating_island.dart';
+import 'package:PiliPlus/mx/design/mx_progressive_app_bar.dart';
 import 'package:PiliPlus/pages/common/common_page.dart';
 import 'package:PiliPlus/pages/dynamics/controller.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/up_panel.dart';
 import 'package:PiliPlus/pages/dynamics_create/view.dart';
+import 'package:PiliPlus/pages/dynamics_tab/controller.dart';
 import 'package:PiliPlus/pages/dynamics_tab/view.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
@@ -25,29 +33,100 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
   final _dynamicsController = Get.putOrFind(DynamicsController.new);
   UpPanelPosition get upPanelPosition => _dynamicsController.upPanelPosition;
   late final MainController _mainController = Get.find<MainController>();
+  final ValueNotifier<double> _headerProgress = ValueNotifier(0.0);
+  final Map<int, double> _tabProgress = {};
+  double _upPanelProgress = 0.0;
 
   @override
   bool get wantKeepAlive => true;
 
+  @override
+  void initState() {
+    super.initState();
+    _dynamicsController.tabController.addListener(_syncHeaderProgress);
+  }
+
+  void _updateHeaderProgress() {
+    final currentTab =
+        _tabProgress[_dynamicsController.tabController.index] ?? 0.0;
+    final isFixedSide =
+        upPanelPosition == UpPanelPosition.leftFixed ||
+        upPanelPosition == UpPanelPosition.rightFixed;
+    final next =
+        isFixedSide ? math.max(currentTab, _upPanelProgress) : currentTab;
+    if ((_headerProgress.value - next).abs() > 0.002) {
+      _headerProgress.value = next;
+    }
+  }
+
+  void _syncHeaderProgress() {
+    final index = _dynamicsController.tabController.index;
+    try {
+      final sc = Get.find<DynamicsTabController>(
+        tag: DynamicsTabType.values[index].name,
+      ).scrollController;
+      _tabProgress[index] = sc.hasClients
+          ? (sc.offset / 32.0).clamp(0.0, 1.0)
+          : 0.0;
+    } catch (_) {
+      _tabProgress[index] = 0.0;
+    }
+    _updateHeaderProgress();
+  }
+
+  bool _onTabScroll(int index, ScrollMetrics metrics, int depth) {
+    if (depth == 0 && metrics.axis == Axis.vertical) {
+      final next = (metrics.pixels / 32.0).clamp(0.0, 1.0);
+      if (((_tabProgress[index] ?? 0.0) - next).abs() > 0.002) {
+        _tabProgress[index] = next;
+        if (index == _dynamicsController.tabController.index) {
+          _updateHeaderProgress();
+        }
+      }
+    }
+    return false;
+  }
+
+  @override
+  void dispose() {
+    _dynamicsController.tabController.removeListener(_syncHeaderProgress);
+    _headerProgress.dispose();
+    super.dispose();
+  }
+
+  Widget _drawerButton({bool end = false}) => Padding(
+    padding: EdgeInsetsDirectional.only(
+      start: end ? 4 : 12,
+      end: end ? 12 : 4,
+    ),
+    child: Builder(
+      builder: (btnContext) => MxCircleIsland(
+        size: 36,
+        tooltip: MaterialLocalizations.of(btnContext).openAppDrawerTooltip,
+        icon: const Icon(Icons.menu, size: 19),
+        onPressed: () {
+          final scaffold = Scaffold.of(btnContext);
+          if (end) {
+            scaffold.openEndDrawer();
+          } else {
+            scaffold.openDrawer();
+          }
+        },
+      ),
+    ),
+  );
+
   Widget _createDynamicBtn(ColorScheme colorScheme, {bool isRight = true}) =>
-      Container(
-        width: 34,
-        height: 34,
-        margin: isRight ? const .only(right: 16) : const .only(left: 16),
-        child: IconButton(
+      Padding(
+        padding: isRight
+            ? const .only(right: 16)
+            : const .only(left: 16),
+        child: MxCircleIsland(
+          size: 36,
           tooltip: '发布动态',
-          style: ButtonStyle(
-            padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-            backgroundColor: WidgetStatePropertyAll(
-              colorScheme.secondaryContainer,
-            ),
-          ),
+          foregroundColor: colorScheme.primary,
           onPressed: () => CreateDynPanel.onCreateDyn(context),
-          icon: Icon(
-            Icons.add,
-            size: 18,
-            color: colorScheme.onSecondaryContainer,
-          ),
+          icon: const Icon(Icons.add, size: 19),
         ),
       );
 
@@ -60,11 +139,23 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
       child: SizedBox(
         width: isTop ? null : 64,
         height: isTop ? 76 : null,
-        child: NotificationListener<ScrollEndNotification>(
+        child: NotificationListener<ScrollNotification>(
           onNotification: (notification) {
-            final metrics = notification.metrics;
-            if (metrics.pixels >= metrics.maxScrollExtent - 300) {
-              _dynamicsController.onLoadMore();
+            if ((upPanelPosition == UpPanelPosition.leftFixed ||
+                    upPanelPosition == UpPanelPosition.rightFixed) &&
+                notification.depth == 0 &&
+                notification.metrics.axis == Axis.vertical) {
+              final next = (notification.metrics.pixels / 32.0).clamp(0.0, 1.0);
+              if ((_upPanelProgress - next).abs() > 0.002) {
+                _upPanelProgress = next;
+                _updateHeaderProgress();
+              }
+            }
+            if (notification is ScrollEndNotification) {
+              final metrics = notification.metrics;
+              if (metrics.pixels >= metrics.maxScrollExtent - 300) {
+                _dynamicsController.onLoadMore();
+              }
             }
             return false;
           },
@@ -115,7 +206,9 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    MxConfigScope.watch(context, .feeds);
     final colorScheme = ColorScheme.of(context);
+    final topPadding = MediaQuery.paddingOf(context).top;
 
     Widget? drawer;
     Widget? endDrawer;
@@ -125,16 +218,28 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
 
     Widget child = tabBarView(
       controller: _dynamicsController.tabController,
-      children: DynamicsTabType.values
-          .map((e) => DynamicsTabPage(dynamicsType: e))
-          .toList(),
+      children: [
+        for (final (index, e) in DynamicsTabType.values.indexed)
+          NotificationListener<ScrollMetricsNotification>(
+            onNotification: (notification) =>
+                _onTabScroll(index, notification.metrics, notification.depth),
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (notification) =>
+                  _onTabScroll(index, notification.metrics, notification.depth),
+              child: DynamicsTabPage(dynamicsType: e),
+            ),
+          ),
+      ],
     );
 
     switch (upPanelPosition) {
       case .top:
         child = Column(
           children: [
-            upPanelPart(colorScheme),
+            Padding(
+              padding: EdgeInsets.only(top: topPadding + 50),
+              child: upPanelPart(colorScheme),
+            ),
             Expanded(child: child),
           ],
         );
@@ -158,47 +263,71 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
       case .leftDrawer:
         drawer = upPanelPart(colorScheme);
         actions = _createDynamicBtn(colorScheme);
-        leading = const DrawerButton();
+        leading = _drawerButton();
       case .rightDrawer:
         endDrawer = upPanelPart(colorScheme);
         leading = _createDynamicBtn(colorScheme, isRight: false);
-        actions = const EndDrawerButton();
+        actions = _drawerButton(end: true);
     }
 
     return Scaffold(
       primary: false,
+      extendBodyBehindAppBar: true,
       resizeToAvoidBottomInset: false,
       backgroundColor: Colors.transparent,
       appBar: PreferredSize(
-        preferredSize: const .fromHeight(50),
-        child: Row(
+        preferredSize: Size.fromHeight(topPadding + 50),
+        child: Stack(
+          clipBehavior: Clip.none,
           children: [
-            ?leading,
-            Expanded(
-              child: TabBar(
-                dividerHeight: 0,
-                isScrollable: true,
-                tabAlignment: .start,
-                dividerColor: Colors.transparent,
-                labelColor: colorScheme.primary,
-                indicatorColor: colorScheme.primary,
-                controller: _dynamicsController.tabController,
-                unselectedLabelColor: colorScheme.onSurface,
-                labelStyle:
-                    TabBarTheme.of(context).labelStyle
-                        ?.copyWith(fontSize: 13) ??
-                    const TextStyle(fontSize: 13),
-                tabs: DynamicsTabType.values
-                    .map((e) => Tab(text: e.label))
-                    .toList(),
-                onTap: (index) {
-                  if (!_dynamicsController.tabController.indexIsChanging) {
-                    _dynamicsController.animateToTop();
-                  }
-                },
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: -28,
+              child: IgnorePointer(
+                child: MxProgressiveBlurBackdrop(
+                  progressListenable: _headerProgress,
+                  hasWallpaper: ToolbarWallpaper.isVisible(context),
+                ),
               ),
             ),
-            actions,
+            Padding(
+              padding: EdgeInsets.only(top: topPadding),
+              child: Align(
+                alignment: Alignment.center,
+                child: Row(
+                  children: [
+                    ?leading,
+                    Expanded(
+                      child: TabBar(
+                        dividerHeight: 0,
+                        isScrollable: true,
+                        tabAlignment: .start,
+                        dividerColor: Colors.transparent,
+                        labelColor: colorScheme.primary,
+                        indicatorColor: colorScheme.primary,
+                        controller: _dynamicsController.tabController,
+                        unselectedLabelColor: colorScheme.onSurface,
+                        labelStyle:
+                            TabBarTheme.of(context).labelStyle
+                                ?.copyWith(fontSize: 13) ??
+                            const TextStyle(fontSize: 13),
+                        tabs: DynamicsTabType.values
+                            .map((e) => Tab(text: e.label))
+                            .toList(),
+                        onTap: (index) {
+                          if (!_dynamicsController.tabController.indexIsChanging) {
+                            _dynamicsController.animateToTop();
+                          }
+                        },
+                      ),
+                    ),
+                    actions,
+                  ],
+                ),
+              ),
+            ),
           ],
         ),
       ),

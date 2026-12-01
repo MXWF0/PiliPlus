@@ -1,7 +1,10 @@
 /* Core-page additions to the existing home stylesheet. Every rule requires a
    route AND component signature selected by the one adapter in adapter.js. */
-html[data-pp-page] {
+html[data-pp-page]:not([data-pp-page="ticket-web"]) {
   color-scheme: var(--pp-color-scheme, light);
+}
+html[data-pp-page] [data-pp-scroll] {
+  overflow-anchor: none;
 }
 html:is([data-pp-page="search"], [data-pp-page="list"], [data-pp-page="detail"], [data-pp-page="cart"]),
 html:is([data-pp-page="search"], [data-pp-page="list"], [data-pp-page="detail"], [data-pp-page="cart"]) body,
@@ -11,11 +14,11 @@ html:is([data-pp-page="search"], [data-pp-page="list"], [data-pp-page="detail"],
 html:is([data-pp-page="search"], [data-pp-page="list"], [data-pp-page="detail"], [data-pp-page="cart"]) body {
   font-family: var(--pp-font-family);
 }
-html:is([data-pp-page^="ticket-"], [data-pp-page="order-detail"], [data-pp-page="account"], [data-pp-page="address"], [data-pp-page="coupon"], [data-pp-page="aftersale"]),
-html:is([data-pp-page^="ticket-"], [data-pp-page="order-detail"], [data-pp-page="account"], [data-pp-page="address"], [data-pp-page="coupon"], [data-pp-page="aftersale"]) :is(body, #app) {
+html:is([data-pp-page^="ticket-"], [data-pp-page="receiving"], [data-pp-page="order-detail"], [data-pp-page="account"], [data-pp-page="address"], [data-pp-page="coupon"], [data-pp-page="aftersale"]):not([data-pp-page="ticket-web"]),
+html:is([data-pp-page^="ticket-"], [data-pp-page="receiving"], [data-pp-page="order-detail"], [data-pp-page="account"], [data-pp-page="address"], [data-pp-page="coupon"], [data-pp-page="aftersale"]):not([data-pp-page="ticket-web"]) :is(body, #app) {
   background-color: var(--pp-surface) !important;
 }
-html:is([data-pp-page^="ticket-"], [data-pp-page="order-detail"], [data-pp-page="account"], [data-pp-page="address"], [data-pp-page="coupon"], [data-pp-page="aftersale"]) body {
+html:is([data-pp-page^="ticket-"], [data-pp-page="receiving"], [data-pp-page="order-detail"], [data-pp-page="account"], [data-pp-page="address"], [data-pp-page="coupon"], [data-pp-page="aftersale"]):not([data-pp-page="ticket-web"]) body {
   font-family: var(--pp-font-family);
 }
 /* Site headers and cards identified on the account, order and ticket pages.
@@ -23,11 +26,12 @@ html:is([data-pp-page^="ticket-"], [data-pp-page="order-detail"], [data-pp-page=
 html[data-pp-page="aftersale"] .result,
 html[data-pp-page="aftersale"] .result :is(.tab-content, .scroll-view-container, .scroll-view-content, .empty) {
   background-color: var(--pp-surface) !important;
+}
+html[data-pp-page="aftersale"] .result .empty {
   color: var(--pp-on-surface) !important;
 }
 html[data-pp-page="account"] .me-page :is(.bili-header, .order-wrapper, .func-wrapper),
 html[data-pp-page="ticket-order"] .header.is-browser,
-html[data-pp-page="address"] .head:has(.icon-back),
 html[data-pp-page="aftersale"] .result :is(.bili-header, .result_top, .tab-title-flex),
 html[data-pp-page="ticket-detail"] :is(.main-info-container, .sticky-info-bar, .sticky-tabs, .base-info-box-container, .purchase-notice-floor) {
   background-color: var(--pp-card) !important;
@@ -37,7 +41,6 @@ html[data-pp-page="ticket-detail"] :is(.main-info-container, .sticky-info-bar, .
 html[data-pp-page="account"] .me-page :is(.bili-header .title, .order-wrapper .top, .entry-item .text, .func-item .text),
 html[data-pp-page="account"] .me-page :is(.order-wrapper .top > .title, .func-wrapper > .title),
 html[data-pp-page="ticket-order"] .header.is-browser .header-content .content,
-html[data-pp-page="address"] .head:has(.icon-back) .title,
 html[data-pp-page="aftersale"] .result :is(.bili-header .title, .tab-tilte_creat:not(.active)),
 html[data-pp-page="ticket-detail"] :is(.main-info-container .title-text, .main-info-container .venue-name, .base-info-box-container .content-cell, .purchase-notice-floor .notice-item, .purchase-notice-floor .notice-label) {
   color: var(--pp-on-surface) !important;
@@ -45,6 +48,14 @@ html[data-pp-page="ticket-detail"] :is(.main-info-container .title-text, .main-i
 html[data-pp-page="account"] .me-page .view-all-order-button,
 html[data-pp-page="ticket-detail"] .main-info-container :is(.date-label, .venue-addr) {
   color: var(--pp-on-surface-variant) !important;
+}
+html[data-pp-page="address"] .head:has(.icon-back) {
+  background-color: var(--pp-card) !important;
+  color: var(--pp-on-surface) !important;
+  border-color: var(--pp-outline) !important;
+}
+html[data-pp-page="address"] .head:has(.icon-back) .title {
+  color: var(--pp-on-surface) !important;
 }
 /* Audited account shortcut PNGs: use their alpha as theme-colored line art.
    Exact resource matches keep product images and colored logos untouched.
@@ -106,10 +117,6 @@ html[data-pp-page="account"] .me-page .func-item > .icon:is(
   background-color: #f4f6f5 !important;
   border-radius: 20%;
 }
-html[data-pp-page="ticket-detail"] .footer-container :is(.footer-menu, .footer-menu-wrapper):has(.action-container) {
-  background-color: var(--pp-card) !important;
-  border-color: var(--pp-outline) !important;
-}
 /* These pages have a real inner content pad; retain the body's inset on the
    legacy document-scrolling list instead of applying the same inset twice. */
 html[data-pp-inner-scroll]:is([data-pp-page="search"], [data-pp-page="cart"]) body[data-pp-scroll] {
@@ -119,7 +126,6 @@ html[data-pp-inner-scroll]:is([data-pp-page="search"], [data-pp-page="cart"]) bo
 /* Search/list: retain official waterfall positioning, sorting and prices. */
 html[data-pp-page="search"] .search-result-wrap,
 html[data-pp-page="list"] #app .main-goods-container {
-  color: var(--pp-on-surface);
   background-color: var(--pp-surface) !important;
 }
 html[data-pp-page="search"] .header-container-default,
@@ -230,8 +236,7 @@ html[data-pp-page="detail"] .detail-container-wrap,
 html[data-pp-page="detail"] .detail-container {
   background-color: var(--pp-surface) !important;
 }
-html[data-pp-page="detail"] .detail-module,
-html[data-pp-page="detail"] .bottom-bar-module {
+html[data-pp-page="detail"] .detail-module {
   background-color: var(--pp-card) !important;
 }
 html[data-pp-page="detail"] .detail-module {
@@ -243,7 +248,6 @@ html[data-pp-page="detail"] .tab-bar-outside,
 html[data-pp-page="detail"] .tab-bar-outside .bili-tab-bar,
 html[data-pp-page="detail"] .swiper-comment-item.detail-comment-merchant,
 html[data-pp-page="detail"] .detail-up-measure-module .contribute,
-html[data-pp-page="detail"] .goods-info-price.night-theme,
 html[data-pp-page="detail"] .bili-callapp-btn-wrap.bili-callapp-btn-picture {
   background-color: var(--pp-card) !important;
 }
@@ -281,8 +285,7 @@ html[data-pp-page="detail"] .params-title,
 html[data-pp-page="detail"] .item-new-name,
 html[data-pp-page="detail"] .item-new-value,
 html[data-pp-page="detail"] .ip-brand-item__title,
-html[data-pp-page="detail"] .service-introduction-merchant-header,
-html[data-pp-page="detail"] .bottom-icon-text {
+html[data-pp-page="detail"] .service-introduction-merchant-header {
   color: var(--pp-on-surface) !important;
   font-family: var(--pp-font-family);
 }
@@ -297,7 +300,6 @@ html[data-pp-page="detail"] [data-pp-sku-popup] .popup-body {
 }
 html[data-pp-page="detail"] [data-pp-sku-popup] > .popup-container {
   background-color: var(--pp-card) !important;
-  color: var(--pp-on-surface);
   border-radius: calc(var(--pp-unit) * 32) calc(var(--pp-unit) * 32) 0 0;
 }
 html[data-pp-page="detail"] [data-pp-sku-popup] {
@@ -328,30 +330,18 @@ html[data-pp-page="detail"] [data-pp-sku-popup] .spec-active:not(.spec-disable) 
    disabled/out-of-stock signals, totals and checkout handled by the website. */
 html[data-pp-page="cart"] .bil-cart {
   background-color: var(--pp-surface) !important;
-  color: var(--pp-on-surface);
 }
 html[data-pp-page="cart"] #cartHeader,
 html[data-pp-page="cart"] #cartHeader .bili-header,
 html[data-pp-page="cart"] .warehouse-item,
 html[data-pp-page="cart"] .warehouse-item-header,
 html[data-pp-page="cart"] .group-item,
-html[data-pp-page="cart"] .bili-sku-item,
-html[data-pp-page="cart"] #cartFooter {
+html[data-pp-page="cart"] .bili-sku-item {
   background-color: var(--pp-card) !important;
-}
-/* Only bars already identified as positioned business controls. Keep the
-   opaque card backing when advanced materials or backdrop filtering is off. */
-@supports (backdrop-filter: blur(1px)) {
-  html[data-pp-page="detail"] .detail-container-wrap .bottom-bar-module[data-pp-raised]:has(.buy-cart-button),
-  html[data-pp-page="cart"] .bil-cart #cartFooter.bil-cart-footer.bottom-fixed[data-pp-raised]:has(.footer-content) {
-    background-color: var(--pp-business-glass, var(--pp-card)) !important;
-    backdrop-filter: var(--pp-glass-filter, none);
-  }
 }
 html[data-pp-page="cart"] #cartHeader .bili-header-main,
 html[data-pp-page="cart"] .warehouse-name,
-html[data-pp-page="cart"] .bili-sku-item:not(.failure) .sku-name,
-html[data-pp-page="cart"] #cartFooter .footer-content {
+html[data-pp-page="cart"] .bili-sku-item:not(.failure) .sku-name {
   color: var(--pp-on-surface) !important;
   font-family: var(--pp-font-family);
 }
@@ -376,4 +366,37 @@ html[data-pp-page="cart"] .group-item-line {
    already aligned to the measured sticky header above; reserve it only once. */
 html[data-pp-page="search"] .filter-fixed > .header-placeholder:empty {
   display: none !important;
+}
+
+/* Order cards and filters use the shell, card, input and divider tokens.
+   Ticket-code cards keep their authored contrast. */
+html[data-pp-ticket-highlight]
+  :is(.qr-code, .qrcode, .ticket-qr, .ticket-code, .bar-code, .barcode) {
+  background: #fff !important;
+  color: #000 !important;
+  color-scheme: light;
+}
+html[data-pp-ticket-highlight]
+  :is(.qr-code, .qrcode, .ticket-qr, .ticket-code, .bar-code, .barcode),
+html[data-pp-ticket-highlight]
+  :is(.qr-code, .qrcode, .ticket-qr, .ticket-code, .bar-code, .barcode) :is(img, svg, canvas) {
+  filter: none !important;
+  mix-blend-mode: normal !important;
+}
+html[data-pp-dark]:is([data-pp-page="ticket-order"], [data-pp-page="receiving"], [data-pp-page="order-detail"])
+  :is(.order-info, .order-new-item, .sku-item-wrap):not(:has(.qr-code, .qrcode, .ticket-qr, .ticket-code, .bar-code, .barcode, canvas, svg, img[src^="data:image/"])) {
+  background-color: var(--pp-card) !important;
+  border-color: var(--pp-outline) !important;
+  color: var(--pp-on-surface) !important;
+}
+html[data-pp-dark]:is([data-pp-page="ticket-order"], [data-pp-page="receiving"], [data-pp-page="order-detail"])
+  :is(.order-info, .order-new-item, .sku-item-wrap):not(:has(.qr-code, .qrcode, .ticket-qr, .ticket-code, .bar-code, .barcode, canvas, svg, img[src^="data:image/"]))
+  :is(.sku-name, .order-terms-title) {
+  color: var(--pp-on-surface) !important;
+}
+html[data-pp-dark][data-pp-page="cart"] :is(#cartHeader .bili-header, .warehouse-item, .group-item) {
+  border-color: var(--pp-outline) !important;
+}
+html[data-pp-dark][data-pp-page="cart"] #cartHeader :is(.title, .bili-title-container, .header-manage) {
+  color: var(--pp-on-surface) !important;
 }

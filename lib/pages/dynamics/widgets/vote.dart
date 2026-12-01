@@ -10,6 +10,7 @@ import 'package:PiliPlus/models/common/badge_type.dart';
 import 'package:PiliPlus/models/common/image_preview_type.dart';
 import 'package:PiliPlus/models/dynamics/vote_model.dart';
 import 'package:PiliPlus/models_new/followee_votes/vote.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/vote_decoration.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
@@ -160,53 +161,64 @@ class _VotePanelState extends State<VotePanel> {
                     context: context,
                     builder: (context) {
                       final colorScheme = ColorScheme.of(context);
-                      return SimpleDialog(
-                        clipBehavior: .hardEdge,
+                      return WeekoDialog(
                         title: const Text('关注的人的投票'),
-                        contentPadding: const .only(bottom: 12),
-                        titlePadding: const .fromLTRB(20, 20, 20, 10),
-                        children: list
-                            .map(
-                              (e) => ListTile(
-                                dense: true,
-                                onTap: () =>
-                                    Get.toNamed('/member?mid=${e.mid}'),
-                                leading: NetworkImgLayer(
-                                  src: e.face,
-                                  width: 40,
-                                  height: 40,
-                                  type: .avatar,
-                                ),
-                                title: Text.rich(
-                                  style: const TextStyle(fontSize: 13),
-                                  TextSpan(
-                                    children: [
-                                      TextSpan(text: e.name),
-                                      TextSpan(
-                                        text: ' 投给了',
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: colorScheme.outline,
+                        contentPadding: const EdgeInsets.fromLTRB(
+                          16,
+                          12,
+                          16,
+                          16,
+                        ),
+                        content: WeekoCard(
+                          child: SingleChildScrollView(
+                            child: Column(
+                              mainAxisSize: .min,
+                              crossAxisAlignment: .stretch,
+                              children: list
+                                  .map(
+                                    (e) => ListTile(
+                                      dense: true,
+                                      onTap: () =>
+                                          Get.toNamed('/member?mid=${e.mid}'),
+                                      leading: NetworkImgLayer(
+                                        src: e.face,
+                                        width: 40,
+                                        height: 40,
+                                        type: .avatar,
+                                      ),
+                                      title: Text.rich(
+                                        style: const TextStyle(fontSize: 13),
+                                        TextSpan(
+                                          children: [
+                                            TextSpan(text: e.name),
+                                            TextSpan(
+                                              text: ' 投给了',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: colorScheme.outline,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                    ],
-                                  ),
-                                ),
-                                subtitle: Text(
-                                  style: const TextStyle(fontSize: 13),
-                                  e.votes
-                                      .map(
-                                        (vote) => _voteInfo.options
-                                            .firstWhereOrNull(
-                                              (e) => e.optIdx == vote,
+                                      subtitle: Text(
+                                        style: const TextStyle(fontSize: 13),
+                                        e.votes
+                                            .map(
+                                              (vote) => _voteInfo.options
+                                                  .firstWhereOrNull(
+                                                    (e) => e.optIdx == vote,
+                                                  )
+                                                  ?.optDesc,
                                             )
-                                            ?.optDesc,
-                                      )
-                                      .join('、'),
-                                ),
-                              ),
-                            )
-                            .toList(),
+                                            .join('、'),
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                          ),
+                        ),
                       );
                     },
                   );
@@ -539,17 +551,20 @@ Future<void> showVoteDialog(
     if (voteInfo case Success(:final response)) {
       showDialog(
         context: context,
-        builder: (context) => Dialog(
+        builder: (context) => WeekoDialog(
           constraints: const BoxConstraints(minWidth: 280, maxWidth: 625),
-          child: Padding(
-            padding: const .all(24),
-            child: VotePanel(
-              voteInfo: response,
-              onVote: (votes, anonymous) => DynamicsHttp.doVote(
-                voteId: voteId,
-                votes: votes.toList(),
-                anonymous: anonymous,
-                dynamicId: dynamicId,
+          contentPadding: const EdgeInsets.all(16),
+          content: WeekoCard(
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: VotePanel(
+                voteInfo: response,
+                onVote: (votes, anonymous) => DynamicsHttp.doVote(
+                  voteId: voteId,
+                  votes: votes.toList(),
+                  anonymous: anonymous,
+                  dynamicId: dynamicId,
+                ),
               ),
             ),
           ),

@@ -2,9 +2,11 @@ import 'package:PiliPlus/common/skeleton/whisper_item.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
-import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/grpc/bilibili/app/im/v1.pb.dart';
 import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/mx/design/mx_floating_island.dart';
+import 'package:PiliPlus/mx/design/mx_popover_menu.dart';
+import 'package:PiliPlus/mx/design/mx_progressive_app_bar.dart';
 import 'package:PiliPlus/pages/whisper/controller.dart';
 import 'package:PiliPlus/pages/whisper/widgets/item.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
@@ -28,76 +30,79 @@ class _WhisperPageState extends State<WhisperPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final padding = MediaQuery.viewPaddingOf(context);
-    return SimpleScaffold(
-      appBar: AppBar(
-        title: const Text('消息'),
-        actions: [
-          IconButton(
-            tooltip: '新增粉丝',
-            onPressed: () => Get.toNamed(
-              '/webview',
-              parameters: {
-                'url':
-                    'https://www.bilibili.com/h5/follow/newFans?navhide=1&${ThemeUtils.themeUrl(theme.isDark)}',
-              },
-            ),
-            icon: const Icon(Icons.account_circle_outlined),
-          ),
-          Obx(() {
-            final outsideItem = _controller.outsideItem.value;
-            if (outsideItem != null && outsideItem.isNotEmpty) {
-              return Row(
-                mainAxisSize: .min,
-                children: outsideItem.map((e) {
-                  return IconButton(
-                    tooltip: e.hasTitle() ? e.title : null,
-                    onPressed: () => e.type.action(
-                      context: context,
-                      controller: _controller,
-                      item: e,
+    return MxProgressiveScaffold(
+      title: const Text('消息'),
+      actions: [
+        Obx(() {
+          final outsideItem = _controller.outsideItem.value;
+          final threeDotItems = _controller.threeDotItems.value;
+          return Padding(
+            padding: const EdgeInsetsDirectional.only(end: 14),
+            child: MxCapsuleIsland(
+              children: [
+                MxIslandAction(
+                  tooltip: '新增粉丝',
+                  onPressed: () => Get.toNamed(
+                    '/webview',
+                    parameters: {
+                      'url':
+                          'https://www.bilibili.com/h5/follow/newFans?navhide=1&${ThemeUtils.themeUrl(theme.isDark)}',
+                    },
+                  ),
+                  icon: const Icon(Icons.account_circle_outlined),
+                ),
+                if (outsideItem != null && outsideItem.isNotEmpty)
+                  for (final e in outsideItem)
+                    MxIslandAction(
+                      tooltip: e.hasTitle() ? e.title : null,
+                      onPressed: () => e.type.action(
+                        context: context,
+                        controller: _controller,
+                        item: e,
+                      ),
+                      icon: e.type.icon,
                     ),
-                    icon: e.type.icon,
-                  );
-                }).toList(),
-              );
-            }
-            return const SizedBox.shrink();
-          }),
-          Obx(() {
-            final threeDotItems = _controller.threeDotItems.value;
-            if (threeDotItems != null && threeDotItems.isNotEmpty) {
-              return PopupMenuButton(
-                itemBuilder: (context) {
-                  return threeDotItems
-                      .map(
-                        (e) => PopupMenuItem(
-                          onTap: () => e.type.action(
-                            context: context,
-                            controller: _controller,
-                            item: e,
-                          ),
-                          child: Row(
-                            children: [
-                              e.type.icon,
-                              Text('  ${e.title}'),
-                            ],
-                          ),
-                        ),
-                      )
-                      .toList();
-                },
-              );
-            }
-            return const SizedBox.shrink();
-          }),
-          const SizedBox(width: 5),
-        ],
-      ),
+                if (threeDotItems != null && threeDotItems.isNotEmpty)
+                  Builder(
+                    builder: (btnContext) => MxIslandAction(
+                      tooltip: MaterialLocalizations.of(btnContext).showMenuTooltip,
+                      icon: const Icon(Icons.more_vert),
+                      onPressed: () {
+                        showMxPopoverMenu<int>(
+                          context: btnContext,
+                          anchor: mxAnchorFromContext(btnContext),
+                          items: [
+                            for (var i = 0; i < threeDotItems.length; i++)
+                              MxMenuOption(
+                                value: i,
+                                label: threeDotItems[i].title,
+                                leading: threeDotItems[i].type.icon,
+                                onTap: () => threeDotItems[i].type.action(
+                                  context: context,
+                                  controller: _controller,
+                                  item: threeDotItems[i],
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          );
+        }),
+      ],
       body: refreshIndicator(
         onRefresh: _controller.onRefresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
+            SliverPadding(
+              padding: EdgeInsets.only(
+                top: MxProgressiveScaffold.topInsetOf(context),
+              ),
+            ),
             _buildTopItems(theme, padding),
             SliverPadding(
               padding: EdgeInsets.only(bottom: padding.bottom + 100),

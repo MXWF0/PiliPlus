@@ -5,6 +5,7 @@ import 'package:PiliPlus/models/common/home_tab_type.dart';
 import 'package:PiliPlus/models_new/fav/fav_pgc/list.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_index_result/list.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_timeline/result.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
 import 'package:PiliPlus/pages/common/common_controller.dart'
     show RefreshImplMixin;
 import 'package:PiliPlus/pages/common/common_list_controller.dart';
@@ -23,8 +24,9 @@ class PgcController
   final HomeTabType tabType;
   final int? indexType;
 
-  late final showPgcTimeline =
+  late bool showPgcTimeline =
       tabType == HomeTabType.bangumi && Pref.showPgcTimeline;
+  final _feeds = MxConfigBus.instance.revision(.feeds);
 
   @override
   final accountService = Get.find<AccountService>();
@@ -35,9 +37,16 @@ class PgcController
 
     queryData();
     queryPgcFollow();
+    _feeds.addListener(_refreshTimelinePreference);
     if (showPgcTimeline) {
       queryPgcTimeline();
     }
+  }
+
+  void _refreshTimelinePreference() {
+    final visible = tabType == HomeTabType.bangumi && Pref.showPgcTimeline;
+    if (visible && !showPgcTimeline) queryPgcTimeline();
+    showPgcTimeline = visible;
   }
 
   @override
@@ -142,6 +151,7 @@ class PgcController
 
   @override
   void onClose() {
+    _feeds.removeListener(_refreshTimelinePreference);
     followController.dispose();
     super.onClose();
   }

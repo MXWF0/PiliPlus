@@ -250,6 +250,8 @@ try {
 flutter pub get
 
 & "$env:GITHUB_WORKSPACE/lib/scripts/apply_layered_transition.ps1"
+& "$PSScriptRoot/apply_video_first_frame.ps1"
+& "$PSScriptRoot/apply_webview_renderer_fix.ps1"
 
 $MaterialUiDir = Get-ChildItem "$PubCacheDir/hosted/pub.dev" -Directory |
     Where-Object { $_.Name -like "material_ui-*" } |

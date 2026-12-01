@@ -69,8 +69,13 @@ class BaseSearchController extends GetxController {
 
     if (enableTrending) {
       trendingState = LoadingState<SearchTrendingData>.loading().obs;
-      queryTrendingList();
     }
+  }
+
+  @override
+  void onReady() {
+    super.onReady();
+    if (enableTrending && !isClosed) queryTrendingList();
   }
 
   // 获取热搜关键词
@@ -134,8 +139,13 @@ class SSearchController extends GetxController
 
     if (enableSearchRcmd) {
       recommendData = LoadingState<SearchRcmdData>.loading().obs;
-      queryRecommendList();
     }
+  }
+
+  @override
+  void onReady() {
+    super.onReady();
+    if (enableSearchRcmd && !isClosed) queryRecommendList();
   }
 
   void validateUid() {

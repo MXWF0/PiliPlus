@@ -1,7 +1,9 @@
 import 'dart:io';
 
+import 'package:PiliPlus/common/widgets/floating_navigation_bar.dart';
 import 'package:PiliPlus/models/common/nav_bar_config.dart';
 import 'package:PiliPlus/models/user/info.dart';
+import 'package:PiliPlus/mx/navigation/destination_view.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/pages/mall/navigation.dart';
 import 'package:PiliPlus/services/account_service.dart';
@@ -10,8 +12,107 @@ import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
+  test('the electronic ticket shortcut and supported ticket routes agree', () {
+    expect(
+      MallNavigation.pageKind(
+        Uri.parse(MallTicketDestination.electronicTicket.url),
+      ),
+      MallPageKind.ticketOrder,
+    );
+    for (final url in [
+      'https://mall.bilibili.com/neul-next/ticket/eTicket.html?order_id=42',
+      'https://show.bilibili.com/m/platform/eticket.html?orderId=42',
+      'https://mall.bilibili.com/neul-next/index.html?page=ticket_eTicket',
+    ]) {
+      final kind = MallNavigation.pageKind(Uri.parse(url));
+      expect(kind, MallPageKind.webTicket);
+      expect(MallNavigation.supportsTicketHighlight(kind), isTrue);
+    }
+    expect(
+      MallNavigation.supportsTicketHighlight(MallPageKind.orderDetail),
+      isTrue,
+    );
+    expect(
+      MallNavigation.supportsTicketHighlight(MallPageKind.receiving),
+      isFalse,
+    );
+  });
+
+  test('account ticket landing needs order context to open its detail', () {
+    final empty = Uri.parse(
+      'https://mall.bilibili.com/neul-next/ticket/eTicket.html?noTitleBar=1',
+    );
+    final ticket = empty.replace(queryParameters: {'order_id': '42'});
+    expect(
+      MallNavigation.accountNavigation(empty),
+      MallNavigation.ticketOrders,
+    );
+    expect(MallNavigation.accountNavigation(ticket), ticket);
+    final hashTicket = empty.replace(fragment: '/ticket?order_id=42');
+    expect(MallNavigation.accountNavigation(hashTicket), hashTicket);
+  });
+
+  test('shared Mall router paths resolve known page families and receiving status', () {
+    for (final path in ['/neul/index.html', '/neul-next/index.html']) {
+      for (final (page, kind) in [
+        ('mall_orderlist', MallPageKind.ticketOrder),
+        ('order_detail', MallPageKind.orderDetail),
+        ('aftersale_listRefund', MallPageKind.aftersale),
+        ('address_list', MallPageKind.address),
+        ('ticket_eTicket', MallPageKind.webTicket),
+      ]) {
+        expect(
+          MallNavigation.pageKind(
+            Uri.https('mall.bilibili.com', path, {'page': page}),
+          ),
+          kind,
+        );
+      }
+    }
+    final orders = Uri.parse('https://mall.bilibili.com/orderlist.html');
+    final receiving = orders.replace(queryParameters: {'hashstatus': '3'});
+    expect(MallNavigation.pageKind(receiving), MallPageKind.receiving);
+    expect(MallNavigation.opensSecondary(orders, receiving), isFalse);
+    expect(MallNavigation.opensSecondary(receiving, orders), isFalse);
+    expect(
+      MallNavigation.pageKind(
+        Uri.parse(
+          'https://mall.bilibili.com/neul-next/index.html?page=campaign_order',
+        ),
+      ),
+      isNull,
+    );
+  });
+
+  test(
+    'share links carry only the public route and product or event identifier',
+    () {
+      final product = Uri.parse(
+        'https://mall.bilibili.com/neul-next/detailuniversal/detail.html?itemsId=42&page=detailuniversal_detail&source=from_cart&token=private#internal',
+      );
+      expect(
+        MallNavigation.shareLink(product).toString(),
+        'https://mall.bilibili.com/neul-next/detailuniversal/detail.html?page=detailuniversal_detail&itemsId=42',
+      );
+      final event = Uri.parse(
+        'https://show.bilibili.com/h5/detail.html?id=42&orderId=123&token=private#internal',
+      );
+      expect(
+        MallNavigation.shareLink(event).toString(),
+        'https://show.bilibili.com/h5/detail.html?id=42',
+      );
+      expect(
+        MallNavigation.shareLink(
+          Uri.parse('https://mall.bilibili.com/orderdetail.html?orderId=123'),
+        ),
+        isNull,
+      );
+    },
+  );
+
   test(
     'known ticket aliases and account links stay within their official scope',
     () {
@@ -29,7 +130,7 @@ void main() {
         );
       }
       final account = Uri.parse(MallDestination.account.url);
-      final order = Uri.parse(MallTicketDestination.order.url);
+      final order = MallNavigation.ticketOrders;
       final detail = Uri.parse('https://mall.bilibili.com/orderdetail.html');
       final oldTicket = Uri.parse(
         'https://show.bilibili.com/m/platform/eticket.html',
@@ -126,7 +227,7 @@ void main() {
       );
       final movie = Uri.parse(MallTicketDestination.movie.url);
       final collection = Uri.parse(MallTicketDestination.collection.url);
-      final orders = Uri.parse(MallTicketDestination.order.url);
+      final orders = MallNavigation.ticketOrders;
       expect(MallNavigation.pageKind(activity), MallPageKind.ticketActivity);
       expect(MallNavigation.pageKind(showDetail), MallPageKind.ticketDetail);
       expect(MallNavigation.pageKind(mallDetail), MallPageKind.ticketDetail);
@@ -242,6 +343,73 @@ void main() {
       NavigationBarType.mall,
     );
   });
+
+  testWidgets(
+    'bottom navigation skips unvisited pages with animations enabled',
+    (
+      tester,
+    ) async {
+      await tester.runAsync(
+        () => GStorage.setting.put(SettingBoxKey.mainTabBarView, true),
+      );
+      final controller = MainController()..setNavBarConfig();
+      final builtPages = <int>{};
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Obx(
+              () => MxDestinationView(
+                destinations: controller.navigationBars,
+                selected:
+                    controller.navigationBars[controller.selectedIndex.value],
+                builder: (context, destination) {
+                  final index = controller.navigationBars.indexOf(destination);
+                  builtPages.add(index);
+                  return Text('page $index');
+                },
+              ),
+            ),
+            bottomNavigationBar: Obx(
+              () => FloatingNavigationBar(
+                onDestinationSelected: controller.setIndex,
+                selectedIndex: controller.selectedIndex.value,
+                destinations: [
+                  for (final page in controller.navigationBars)
+                    FloatingNavigationDestination(
+                      label: page.label,
+                      icon: page.icon,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(builtPages, {0});
+      final home = find.text('page 0');
+      final mine = find.text('page 3');
+      final initialX = tester.getTopLeft(home).dx;
+      await tester.tap(find.text('我的'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 130));
+      expect(builtPages, {0, 3});
+      final homeX = tester.getTopLeft(home).dx;
+      final mineX = tester.getTopLeft(mine).dx;
+      expect(homeX, lessThan(initialX));
+      expect(mineX, greaterThan(initialX));
+      expect(mineX - homeX, tester.getSize(home).width);
+
+      await tester.tap(find.text('首页'));
+      await tester.pump();
+      expect(tester.getTopLeft(home).dx, closeTo(homeX, .001));
+      expect(tester.getTopLeft(mine).dx, closeTo(mineX, .001));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(home).dx, initialX);
+      expect(mine, findsNothing);
+      expect(builtPages, {0, 3});
+    },
+  );
 
   test('web history consumes back before changing the selected tab', () async {
     final controller = MainController()..setNavBarConfig();

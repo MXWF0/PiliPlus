@@ -71,12 +71,12 @@ class _HistoryItemState extends State<HistoryItem> {
         current,
         resolveDimension: true,
         knownDimension: _dimension,
-        openVideo: (cid, dimension) async {
+        openVideo: (cid, dimension) {
           if (!mounted ||
               !identical(current, item) ||
               ctr.enableMultiSelect.value ||
               !ModalRoute.of(context)!.isCurrent) {
-            return;
+            return null;
           }
           _dimension = dimension;
           final w = dimension?.width, h = dimension?.height;
@@ -100,7 +100,7 @@ class _HistoryItemState extends State<HistoryItem> {
                   contentAspectRatio: portraitAspectRatio,
                 )
               : null;
-          await PageUtils.toVideoPage(
+          return PageUtils.toVideoPage(
             aid: current.history.oid,
             bvid: current.history.bvid,
             cid: cid,
@@ -324,33 +324,41 @@ Future<void> onPushHistory(
   HistoryItemModel item, {
   bool resolveDimension = false,
   Dimension? knownDimension,
-  Future<void> Function(int cid, Dimension? dimension)? openVideo,
+  Future<void>? Function(int cid, Dimension? dimension)? openVideo,
+  bool Function()? canOpen,
+  VoidCallback? onPop,
 }) async {
+  if (canOpen?.call() == false) return;
   final business = item.history.business;
+  Future<void>? route;
   if (business?.contains('article') == true) {
-    ArticlePage.toArticlePage(
+    route = ArticlePage.toArticlePage(
       id: (business == 'article-list' ? item.history.cid : item.history.oid)
           .toString(),
       type: .read,
     );
   } else if (business == 'live') {
     if (item.liveStatus == 1) {
-      PageUtils.toLiveRoom(item.history.oid);
+      route = PageUtils.toLiveRoom(item.history.oid);
     } else {
       SmartDialog.showToast('直播未开播');
     }
   } else if (business == 'pgc') {
-    PageUtils.viewPgc(
+    return PageUtils.viewPgc(
       epId: item.history.epid,
       progress: item.playbackProgress,
+      canOpen: canOpen,
+      onPop: onPop,
     );
   } else if (business == 'cheese') {
     if (item.uri?.isNotEmpty == true) {
-      PageUtils.viewPgcFromUri(
+      await PageUtils.pushPgcFromUri(
         item.uri!,
         isPgc: false,
         aid: item.history.oid,
         progress: item.playbackProgress,
+        canOpen: canOpen,
+        onPop: onPop,
       );
     }
   } else {
@@ -369,17 +377,22 @@ Future<void> onPushHistory(
         if (cid == res.cid) dimension = res.dimension;
       }
     }
-    if (cid != null) {
-      if (openVideo != null) return openVideo(cid, dimension);
-      PageUtils.toVideoPage(
-        aid: aid,
-        bvid: bvid,
-        cid: cid,
-        cover: item.cover,
-        title: item.title,
-        dimension: dimension,
-        progress: item.playbackProgress,
-      );
+    if (cid != null && canOpen?.call() != false) {
+      route = openVideo != null
+          ? openVideo(cid, dimension)
+          : PageUtils.toVideoPage(
+              aid: aid,
+              bvid: bvid,
+              cid: cid,
+              cover: item.cover,
+              title: item.title,
+              dimension: dimension,
+              progress: item.playbackProgress,
+            );
     }
+  }
+  if (route != null) {
+    await route;
+    onPop?.call();
   }
 }

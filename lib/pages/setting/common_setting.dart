@@ -1,6 +1,8 @@
-import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/models/common/setting_type.dart';
-import 'package:PiliPlus/pages/setting/models/model.dart';
+import 'package:PiliPlus/mx/design/mx_progressive_app_bar.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
+import 'package:PiliPlus/mx/setting/grouped_setting_list.dart';
+import 'package:PiliPlus/mx/setting/setting_layout_config.dart';
 import 'package:material_ui/material_ui.dart';
 
 class CommonSetting extends StatefulWidget {
@@ -8,58 +10,54 @@ class CommonSetting extends StatefulWidget {
     super.key,
     required this.settingType,
     this.showAppBar = true,
+    this.highlightKey,
   });
 
   final bool showAppBar;
   final SettingType settingType;
+  final String? highlightKey;
 
   @override
   State<CommonSetting> createState() => _CommonSettingState();
 }
 
 class _CommonSettingState extends State<CommonSetting> {
-  late EdgeInsets padding;
-  late List<SettingsModel> settings;
-
-  void _initSetting() {
-    settings = widget.settingType.settings;
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _initSetting();
-  }
+  late var _groups = groupSettings(
+    widget.settingType,
+    widget.settingType.settings,
+  );
 
   @override
   void didUpdateWidget(CommonSetting oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.settingType != oldWidget.settingType) {
-      _initSetting();
+      _groups = groupSettings(widget.settingType, widget.settingType.settings);
     }
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    padding = MediaQuery.viewPaddingOf(context);
-  }
-
-  @override
   Widget build(BuildContext context) {
+    final safe = MediaQuery.viewPaddingOf(context);
+    final type = widget.settingType;
     final showAppBar = widget.showAppBar;
-    return SimpleScaffold(
-      appBar: showAppBar ? AppBar(title: Text(widget.settingType.title)) : null,
-      body: ListView.builder(
-        key: ValueKey(widget.settingType),
-        padding: EdgeInsets.only(
-          left: showAppBar ? padding.left : 0,
-          right: showAppBar ? padding.right : 0,
-          bottom: padding.bottom + 100,
-        ),
-        itemCount: settings.length,
-        itemBuilder: (context, index) => settings[index].widget,
+    final body = MxGroupedSettingList(
+      key: ValueKey(type),
+      type: type,
+      groups: _groups,
+      highlightKey: widget.highlightKey,
+      padding: EdgeInsets.fromLTRB(
+        WeekoStyle.pageInset + (showAppBar ? safe.left : 0),
+        (showAppBar ? MxProgressiveScaffold.topInsetOf(context) : 0) + 8,
+        WeekoStyle.pageInset + (showAppBar ? safe.right : 0),
+        safe.bottom + 24,
       ),
+    );
+    if (!showAppBar) {
+      return Material(child: body);
+    }
+    return MxProgressiveScaffold(
+      title: Text(type.title),
+      body: body,
     );
   }
 }

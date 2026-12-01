@@ -1426,8 +1426,9 @@ class _VerticalTabBarState extends State<VerticalTabBar> {
     if (widget.indicator != null) {
       return widget.indicator!;
     }
-    if (tabBarTheme.indicator != null) {
-      return tabBarTheme.indicator!;
+    if (tabBarTheme.indicator case final indicator?
+        when indicator is! UnderlineTabIndicator) {
+      return indicator;
     }
 
     Color color =

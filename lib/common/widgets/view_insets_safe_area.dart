@@ -11,11 +11,7 @@ class ViewInsetsSafeArea extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final viewInsets = MediaQuery.viewInsetsOf(context);
-    return AnimatedPadding(
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 180),
-      curve: Curves.easeOutCubic,
+    return Padding(
       padding: .only(bottom: viewInsets.bottom),
       child: MediaQuery.removeViewInsets(
         context: context,

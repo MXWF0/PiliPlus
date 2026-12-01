@@ -2,6 +2,9 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:ui' show lerpDouble;
+
+import 'package:PiliPlus/common/widgets/advanced_materials.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -66,7 +69,9 @@ class FloatingNavigationBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final defaults = _NavigationBarDefaultsM3(context);
+    final colors = Theme.of(context).colorScheme;
+    final glass = AdvancedMaterials.isEnabled(context);
+    final defaults = _NavigationBarDefaultsM3(context, glass: glass);
 
     final navigationBarTheme = NavigationBarTheme.of(context);
     final effectiveLabelBehavior =
@@ -75,6 +80,8 @@ class FloatingNavigationBar extends StatelessWidget {
         defaults.labelBehavior!;
 
     final padding = MediaQuery.viewPaddingOf(context);
+    final barElevation =
+        elevation ?? navigationBarTheme.elevation ?? (glass ? 10.0 : 0.0);
 
     return Padding(
       padding: .fromLTRB(
@@ -96,10 +103,21 @@ class FloatingNavigationBar extends StatelessWidget {
               surfaceTintColor ??
                   navigationBarTheme.surfaceTintColor ??
                   defaults.surfaceTintColor,
-              elevation ?? navigationBarTheme.elevation ?? defaults.elevation!,
+              elevation ??
+                  navigationBarTheme.elevation ??
+                  (glass ? 10.0 : defaults.elevation!),
             ),
+            elevation: barElevation,
+            shadowColor:
+                shadowColor ??
+                navigationBarTheme.shadowColor ??
+                (glass
+                    ? colors.shadow.withValues(
+                        alpha: colors.isDark ? .48 : .20,
+                      )
+                    : defaults.shadowColor),
             shape: RoundedSuperellipseBorder(
-              side: defaults.borderSide,
+              side: glass ? BorderSide.none : defaults.borderSide,
               borderRadius: _kBorderRadius,
             ),
             child: Padding(
@@ -122,37 +140,31 @@ class FloatingNavigationBar extends StatelessWidget {
                   return Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      Positioned(
-                        left: 0,
-                        top: 0,
-                        bottom: 0,
+                      Positioned.fill(
                         child: IgnorePointer(
-                          child: TweenAnimationBuilder<double>(
-                            // Layout changes start at the new correct position;
-                            // selection changes retarget from the visible value.
+                          child: _ElasticNavigationIndicator(
+                            // Layout changes snap to the new geometry.
                             key: ValueKey((
                               constraints.maxWidth,
                               count,
                               direction,
                               reduceMotion,
                             )),
-                            tween: Tween(begin: target, end: target),
+                            target: Rect.fromLTWH(
+                              target,
+                              0,
+                              indicatorWidth,
+                              _kIndicatorHeight,
+                            ),
                             duration: reduceMotion
                                 ? Duration.zero
                                 : animationDuration,
-                            curve: Curves.decelerate,
-                            builder: (context, offset, child) =>
-                                Transform.translate(
-                                  offset: Offset(offset, 0),
-                                  child: child,
-                                ),
-                            child: NavigationIndicator(
-                              color:
-                                  indicatorColor ??
-                                  navigationBarTheme.indicatorColor ??
-                                  defaults.indicatorColor!,
-                              width: indicatorWidth,
-                            ),
+                            color:
+                                indicatorColor ??
+                                navigationBarTheme.indicatorColor ??
+                                defaults.indicatorColor!,
+                            borderSide: defaults.indicatorBorderSide,
+                            shadows: defaults.indicatorShadows,
                           ),
                         ),
                       ),
@@ -192,6 +204,110 @@ class FloatingNavigationBar extends StatelessWidget {
   }
 }
 
+class _ElasticNavigationIndicator extends StatefulWidget {
+  const _ElasticNavigationIndicator({
+    super.key,
+    required this.target,
+    required this.duration,
+    required this.color,
+    this.borderSide = BorderSide.none,
+    this.shadows,
+  });
+
+  final Rect target;
+  final Duration duration;
+  final Color color;
+  final BorderSide borderSide;
+  final List<BoxShadow>? shadows;
+
+  @override
+  State<_ElasticNavigationIndicator> createState() =>
+      _ElasticNavigationIndicatorState();
+}
+
+class _ElasticNavigationIndicatorState
+    extends State<_ElasticNavigationIndicator>
+    with SingleTickerProviderStateMixin {
+  static const _lead = Interval(0, .64, curve: Curves.easeInOutCubic);
+  static const _recoil = Interval(.64, 1, curve: Curves.easeInOutSine);
+  static const _trail = Interval(.16, 1, curve: Curves.easeInOutCubic);
+
+  late final _animation = AnimationController(vsync: this, value: 1);
+  late Rect _from = widget.target;
+  late Rect _to = widget.target;
+
+  Rect get _visible {
+    final t = _animation.value;
+    if (t == 1) return _to;
+    if (t == 0) return _from;
+
+    final distance = _to.center.dx - _from.center.dx;
+    final movingRight = distance >= 0;
+    final leadStart = movingRight ? _from.right : _from.left;
+    final leadEnd = movingRight ? _to.right : _to.left;
+    final overshoot = (distance * .05).clamp(-3.0, 3.0);
+    final leading =
+        lerpDouble(leadStart, leadEnd + overshoot, _lead.transform(t))! -
+        overshoot * _recoil.transform(t);
+    final trailing = lerpDouble(
+      movingRight ? _from.left : _from.right,
+      movingRight ? _to.left : _to.right,
+      _trail.transform(t),
+    )!;
+    // Keep multi-tab jumps readable, and keep the edges ordered on reversals.
+    final width = ((leading - trailing) * (movingRight ? 1 : -1)).clamp(
+      _to.width,
+      _to.width * 1.4,
+    );
+    return Rect.fromLTWH(
+      movingRight ? leading - width : leading,
+      0,
+      width,
+      _to.height,
+    );
+  }
+
+  @override
+  void didUpdateWidget(_ElasticNavigationIndicator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.target == oldWidget.target) return;
+    _from = _visible;
+    _to = widget.target;
+    if (widget.duration == Duration.zero) {
+      _animation.value = 1;
+    } else {
+      _animation.duration = widget.duration;
+      _animation.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _animation.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _animation,
+    builder: (context, _) {
+      final rect = _visible;
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Transform.translate(
+          offset: Offset(rect.left, 0),
+          child: NavigationIndicator(
+            color: widget.color,
+            width: rect.width,
+            borderSide: widget.borderSide,
+            shadows: widget.shadows,
+          ),
+        ),
+      );
+    },
+  );
+}
+
 class FloatingNavigationDestination extends StatelessWidget {
   const FloatingNavigationDestination({
     super.key,
@@ -219,8 +335,10 @@ class FloatingNavigationDestination extends StatelessWidget {
     const unselectedState = <WidgetState>{};
     const disabledState = <WidgetState>{WidgetState.disabled};
 
+    final colors = Theme.of(context).colorScheme;
+    final glass = AdvancedMaterials.isEnabled(context);
     final navigationBarTheme = NavigationBarTheme.of(context);
-    final defaults = _NavigationBarDefaultsM3(context);
+    final defaults = _NavigationBarDefaultsM3(context, glass: glass);
     final animation = info.selectedAnimation;
 
     return Stack(
@@ -235,9 +353,20 @@ class FloatingNavigationDestination extends StatelessWidget {
             final IconThemeData selectedIconTheme =
                 navigationBarTheme.iconTheme?.resolve(selectedState) ??
                 defaults.iconTheme!.resolve(selectedState)!;
-            final IconThemeData unselectedIconTheme =
+            final baseUnselectedIconTheme =
                 navigationBarTheme.iconTheme?.resolve(unselectedState) ??
                 defaults.iconTheme!.resolve(unselectedState)!;
+            final IconThemeData unselectedIconTheme =
+                glass &&
+                    baseUnselectedIconTheme.color == colors.onSurfaceVariant
+                ? baseUnselectedIconTheme.copyWith(
+                    color: Color.lerp(
+                      colors.onSurfaceVariant,
+                      colors.onSurface,
+                      .38,
+                    ),
+                  )
+                : baseUnselectedIconTheme;
             final IconThemeData disabledIconTheme =
                 navigationBarTheme.iconTheme?.resolve(disabledState) ??
                 defaults.iconTheme!.resolve(disabledState)!;
@@ -413,17 +542,25 @@ class NavigationIndicator extends StatelessWidget {
     this.color,
     this.width = _kIndicatorWidth,
     this.height = _kIndicatorHeight,
+    this.borderSide = BorderSide.none,
+    this.shadows,
   });
 
   final Color? color;
   final double width;
   final double height;
+  final BorderSide borderSide;
+  final List<BoxShadow>? shadows;
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: ShapeDecoration(
-      shape: _kNavigationShape,
+      shape: RoundedSuperellipseBorder(
+        borderRadius: _kBorderRadius,
+        side: borderSide,
+      ),
       color: color ?? Theme.of(context).colorScheme.secondary,
+      shadows: shadows,
     ),
     child: SizedBox(width: width, height: height),
   );
@@ -652,7 +789,7 @@ const _indicatorDark = Color(0x15FFFFFF);
 const _indicatorLight = Color(0x10000000);
 
 class _NavigationBarDefaultsM3 extends NavigationBarThemeData {
-  _NavigationBarDefaultsM3(this.context)
+  _NavigationBarDefaultsM3(this.context, {this.glass = false})
     : super(
         height: _kNavigationHeight,
         elevation: 3.0,
@@ -660,6 +797,7 @@ class _NavigationBarDefaultsM3 extends NavigationBarThemeData {
       );
 
   final BuildContext context;
+  final bool glass;
   late final _colors = Theme.of(context).colorScheme;
   late final _textTheme = Theme.of(context).textTheme;
 
@@ -685,14 +823,52 @@ class _NavigationBarDefaultsM3 extends NavigationBarThemeData {
             ? _colors.onSurfaceVariant.withValues(alpha: 0.38)
             : states.contains(WidgetState.selected)
             ? _colors.onSecondaryContainer
+            : glass
+            ? Color.lerp(_colors.onSurfaceVariant, _colors.onSurface, 0.38)
             : _colors.onSurfaceVariant,
       );
     });
   }
 
   @override
-  Color? get indicatorColor =>
-      _colors.isDark ? _indicatorDark : _indicatorLight;
+  Color? get indicatorColor {
+    if (glass) {
+      return _colors.isDark
+          ? Color.alphaBlend(
+              _colors.primary.withValues(alpha: .18),
+              const Color(0xFFDCE4EE),
+            ).withValues(alpha: .10)
+          : Color.alphaBlend(
+              _colors.primary.withValues(alpha: .08),
+              const Color(0xFFF5F5F5),
+            ).withValues(alpha: .68);
+    }
+    return _colors.isDark ? _indicatorDark : _indicatorLight;
+  }
+
+  BorderSide get indicatorBorderSide {
+    if (!glass) return BorderSide.none;
+    return _colors.isDark
+        ? BorderSide(
+            color: Colors.white.withValues(alpha: .24),
+            width: 0.85,
+          )
+        : BorderSide(
+            color: Colors.white.withValues(alpha: .88),
+            width: 0.9,
+          );
+  }
+
+  List<BoxShadow>? get indicatorShadows {
+    if (!glass || _colors.isDark) return null;
+    return [
+      BoxShadow(
+        color: _colors.shadow.withValues(alpha: .07),
+        blurRadius: 8,
+        offset: const Offset(0, 2),
+      ),
+    ];
+  }
 
   @override
   ShapeBorder? get indicatorShape => const StadiumBorder();
@@ -701,12 +877,20 @@ class _NavigationBarDefaultsM3 extends NavigationBarThemeData {
   WidgetStateProperty<TextStyle?>? get labelTextStyle {
     return WidgetStateProperty.resolveWith((Set<WidgetState> states) {
       final TextStyle style = _textTheme.labelMedium!;
-      return style.apply(
-        color: states.contains(WidgetState.disabled)
-            ? _colors.onSurfaceVariant.withValues(alpha: 0.38)
-            : states.contains(WidgetState.selected)
-            ? _colors.onSurface
-            : _colors.onSurfaceVariant,
+      final color = states.contains(WidgetState.disabled)
+          ? _colors.onSurfaceVariant.withValues(alpha: 0.38)
+          : states.contains(WidgetState.selected)
+          ? _colors.onSurface
+          : glass
+          ? Color.lerp(_colors.onSurfaceVariant, _colors.onSurface, 0.35)
+          : _colors.onSurfaceVariant;
+      return style.copyWith(
+        fontWeight: glass
+            ? (states.contains(WidgetState.selected)
+                  ? FontWeight.w600
+                  : FontWeight.w500)
+            : null,
+        color: color,
       );
     });
   }

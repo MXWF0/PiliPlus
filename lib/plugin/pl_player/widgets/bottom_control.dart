@@ -83,12 +83,14 @@ class BottomControl extends StatelessWidget {
         !controller.isFileSource;
 
     return Padding(
-      padding: const .symmetric(horizontal: 10, vertical: 12),
+      padding: isFullScreen
+          ? const EdgeInsets.symmetric(horizontal: 10, vertical: 12)
+          : const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, 0, 10, 7),
+            padding: EdgeInsets.fromLTRB(10, 0, 10, isFullScreen ? 7 : 3),
             child: Obx(
               () => Offstage(
                 offstage: !controller.showControls.value,

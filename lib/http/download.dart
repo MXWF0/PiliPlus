@@ -44,7 +44,8 @@ abstract final class DownloadHttp {
       // segments
       entry
         ..segments = response.clipInfoList
-        ..volume = response.volume;
+        ..volume = response.volume
+        ..hasDashAudio = false;
 
       if (dash != null) {
         final (
@@ -62,6 +63,7 @@ abstract final class DownloadHttp {
         final videoUrl = VideoUtils.getCdnUrl(videoDash.playUrls);
 
         entry
+          ..mediaType = 2
           ..typeTag = targetQuality.toString()
           ..videoQuality = targetQuality
           ..preferedVideoQuality = targetQuality
@@ -72,6 +74,9 @@ abstract final class DownloadHttp {
         final Type2File videoFile = Type2File(
           id: videoDash.id,
           baseUrl: videoUrl,
+          backupUrl: videoDash.playUrls
+              .where((url) => url != videoUrl)
+              .toList(),
           bandwidth: videoDash.bandWidth ?? 0,
           codecid: videoDash.codecid ?? 0,
           size: 0,
@@ -99,6 +104,9 @@ abstract final class DownloadHttp {
             Type2File(
               id: audioDash.id,
               baseUrl: audioUrl,
+              backupUrl: audioDash.playUrls
+                  .where((url) => url != audioUrl)
+                  .toList(),
               bandwidth: audioDash.bandWidth ?? 0,
               codecid: audioDash.codecid ?? 0,
               size: 0,
@@ -121,15 +129,16 @@ abstract final class DownloadHttp {
         );
       } else {
         final first = response.durl!.first;
+        final url = VideoUtils.getCdnUrl(first.playUrls);
         final List<Type1Segment> segmentList = [
           Type1Segment(
-            backupUrls: [],
+            backupUrls: first.playUrls.where((item) => item != url).toList(),
             bytes: first.size ?? 0,
             duration: first.length ?? 0,
             md5: '',
             metaUrl: '',
             order: first.order ?? 0,
-            url: VideoUtils.getCdnUrl(first.playUrls),
+            url: url,
           ),
         ];
         final FormatItem? formatItem = response.supportFormats

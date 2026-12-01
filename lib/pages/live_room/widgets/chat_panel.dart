@@ -8,10 +8,12 @@ import 'package:PiliPlus/common/widgets/scroll_physics.dart'
 import 'package:PiliPlus/http/live.dart';
 import 'package:PiliPlus/models_new/live/live_danmaku/danmaku_msg.dart';
 import 'package:PiliPlus/models_new/live/live_superchat/item.dart';
+import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/pages/live_room/controller.dart';
 import 'package:PiliPlus/pages/live_room/superchat/superchat_card.dart';
 import 'package:PiliPlus/pages/member/widget/medal_widget.dart';
 import 'package:PiliPlus/pages/video/widgets/header_control.dart';
+import 'package:PiliPlus/plugin/pl_player/widgets/player_hint_surface.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
@@ -195,12 +197,8 @@ class LiveRoomChatPanel extends StatelessWidget {
                           duration: const Duration(milliseconds: 200),
                           curve: Curves.easeInOut,
                         ),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      borderRadius: const BorderRadius.all(Radius.circular(8)),
-                      color: const Color(0x2FFFFFFF),
-                      border: Border.all(color: Colors.white24, width: 0.7),
-                    ),
+                  child: PlayerHintSurface(
+                    radius: WeekoStyle.controlRadius,
                     padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
                     child: Text.rich(
                       style: const TextStyle(color: Colors.white, height: 1),
@@ -332,28 +330,43 @@ class LiveRoomChatPanel extends StatelessWidget {
     }
     showMenu(
       context: context,
+      color: WeekoStyle.darkOverlayColor,
+      shape: WeekoStyle.darkOverlayShape,
+      surfaceTintColor: Colors.transparent,
       position: RelativeRect.fromLTRB(dx, dy, dx, 0),
       items: <PopupMenuEntry<Never>>[
         CustomPopupMenuItem(
           height: 38,
-          child: Text(item.name, style: const TextStyle(fontSize: 13)),
+          child: Text(
+            item.name,
+            style: const TextStyle(fontSize: 13, color: Colors.white),
+          ),
         ),
         const CustomPopupMenuDivider(height: 1),
         PopupMenuItem(
           height: 38,
           onTap: () => Utils.copyText(Utils.jsonEncoder.convert(item.toJson())),
-          child: const Text('复制弹幕信息', style: TextStyle(fontSize: 13)),
+          child: const Text(
+            '复制弹幕信息',
+            style: TextStyle(fontSize: 13, color: Colors.white),
+          ),
         ),
         PopupMenuItem(
           height: 38,
           onTap: () => Get.toNamed('/member?mid=${item.extra.mid}'),
-          child: const Text('去TA的个人空间', style: TextStyle(fontSize: 13)),
+          child: const Text(
+            '去TA的个人空间',
+            style: TextStyle(fontSize: 13, color: Colors.white),
+          ),
         ),
         if (liveRoomController.isMainLogin) ...[
           PopupMenuItem(
             height: 38,
             onTap: () => liveRoomController.onAtUser(item),
-            child: const Text('@TA', style: TextStyle(fontSize: 13)),
+            child: const Text(
+              '@TA',
+              style: TextStyle(fontSize: 13, color: Colors.white),
+            ),
           ),
           PopupMenuItem(
             height: 38,
@@ -369,7 +382,10 @@ class LiveRoomChatPanel extends StatelessWidget {
                 res.toast();
               }
             },
-            child: const Text('屏蔽发送者', style: TextStyle(fontSize: 13)),
+            child: const Text(
+              '屏蔽发送者',
+              style: TextStyle(fontSize: 13, color: Colors.white),
+            ),
           ),
           PopupMenuItem(
             height: 38,
@@ -379,7 +395,10 @@ class LiveRoomChatPanel extends StatelessWidget {
               msg: item.text,
               extra: item.extra,
             ),
-            child: const Text('举报选中弹幕', style: TextStyle(fontSize: 13)),
+            child: const Text(
+              '举报选中弹幕',
+              style: TextStyle(fontSize: 13, color: Colors.white),
+            ),
           ),
         ],
       ],

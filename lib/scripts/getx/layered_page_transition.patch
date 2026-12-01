@@ -53,18 +53,22 @@
      // Don't perform outgoing animation if the next route is a fullscreen dialog,
      // or there is no matching transition to use.
      // Don't perform outgoing animation if the next route is a fullscreen dialog.
-@@ -106,6 +141,17 @@
+@@ -106,6 +141,21 @@
      Animation<double> secondaryAnimation,
      Widget child,
    ) {
-+    final builder = _nextPageTransition ?? _pageTransition;
++    // didPopNext keeps the outgoing builder while the next page reverses.
++    // Once it is gone, it must not take over this page's own transition.
++    final useNextTransition = !secondaryAnimation.isDismissed &&
++        (_pageTransition == null || animation.status != AnimationStatus.reverse);
++    final nextTransition = useNextTransition ? _nextPageTransition : null;
++    final builder = nextTransition ?? _pageTransition;
 +    if (builder != null) {
 +      return builder.buildTransitions<T>(
 +        this,
 +        context,
 +        _pageTransition == null ? kAlwaysCompleteAnimation : animation,
-+        _nextPageTransition == null
-+            ? kAlwaysDismissedAnimation : secondaryAnimation,
++        nextTransition == null ? kAlwaysDismissedAnimation : secondaryAnimation,
 +        child,
 +      );
 +    }

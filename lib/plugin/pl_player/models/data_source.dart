@@ -1,4 +1,5 @@
 import 'package:PiliPlus/utils/path_utils.dart';
+import 'package:PiliPlus/mx/player/playback_failover.dart';
 import 'package:path/path.dart' as path;
 
 sealed class DataSource {
@@ -15,7 +16,12 @@ class NetworkSource extends DataSource {
   NetworkSource({
     required super.videoSource,
     required super.audioSource,
+    this.alternates = const [],
+    this.liveCheck,
   });
+
+  final List<PlaybackLine> alternates;
+  final Future<bool> Function()? liveCheck;
 }
 
 class FileSource extends DataSource {
