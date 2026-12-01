@@ -16,7 +16,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
 abstract final class Update {
-  static final _versionPattern = RegExp(r'^v?(\d+)\.(\d+)\.(\d+)$');
+  static final _versionPattern = RegExp(r'^v?(\d+)\.(\d+)\.(\d+)(?:-MX)?$');
 
   static List<int>? _version(String name) => _versionPattern
       .firstMatch(name)

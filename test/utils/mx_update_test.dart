@@ -58,4 +58,20 @@ void main() {
       isNull,
     );
   });
+
+  test('compares MX version suffixes by their numeric versions', () {
+    final asset = _asset('PiliPlus_MX_2.3.0.apk');
+    expect(
+      Update.latestMxRelease([
+        _release('v2.3.0-MX', [asset]),
+      ], currentVersion: '2.3.0-MX'),
+      isNull,
+    );
+    expect(
+      Update.latestMxRelease([
+        _release('v2.3.0-MX', [asset]),
+      ], currentVersion: '2.2.1'),
+      isNotNull,
+    );
+  });
 }
