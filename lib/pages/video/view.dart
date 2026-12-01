@@ -616,7 +616,6 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                           ? ModalRoute.of(context)?.animation ??
                                 kAlwaysCompleteAnimation
                           : kAlwaysCompleteAnimation,
-                      coverTransition: continuous,
                     );
                   },
                 ),
