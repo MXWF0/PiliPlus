@@ -50,6 +50,7 @@ import 'package:PiliPlus/pages/video/view_point/view.dart';
 import 'package:PiliPlus/pages/video/widgets/header_control.dart';
 import 'package:PiliPlus/pages/video/widgets/intro_layout.dart';
 import 'package:PiliPlus/pages/video/widgets/player_focus.dart';
+import 'package:PiliPlus/pages/video/widgets/video_status_bar.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/fullscreen_mode.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
@@ -63,7 +64,6 @@ import 'package:PiliPlus/services/shutdown_timer_service.dart'
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
-import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
 import 'package:PiliPlus/utils/max_screen_size.dart';
 import 'package:PiliPlus/utils/mobile_observer.dart';
@@ -593,9 +593,6 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
               : Obx(
                   () {
                     final scrollRatio = videoDetailController.scrollRatio.value;
-                    final brightness = colorScheme.brightness;
-                    final Brightness statusBarBrightness;
-                    final Brightness statusBarIconBrightness;
                     final backgroundColor = isPortrait && scrollRatio > 0
                         ? Color.lerp(
                             Colors.black,
@@ -603,73 +600,23 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                             scrollRatio,
                           )!
                         : Colors.black;
-                    if (isPortrait && scrollRatio >= 0.5) {
-                      statusBarBrightness = brightness;
-                      statusBarIconBrightness = brightness.reverse;
-                    } else {
-                      statusBarBrightness = .dark;
-                      statusBarIconBrightness = .light;
-                    }
-                    Widget buildStatusBar(
-                      Color color,
-                      Brightness barBrightness,
-                      Brightness iconBrightness,
-                    ) => SimpleAppBar(
-                      height: padding.top,
-                      backgroundColor: color,
-                      brightness: brightness,
-                      statusBarBrightness: barBrightness,
-                      statusBarIconBrightness: iconBrightness,
-                    );
                     final sourceTheme = Theme.of(context).colorScheme;
-                    final animation = ModalRoute.of(context)?.animation;
-                    if (!_openedFromHome ||
-                        !isPortrait ||
-                        isFullScreen ||
-                        sourceTheme.brightness != Brightness.light ||
-                        animation == null ||
-                        MediaQuery.disableAnimationsOf(context)) {
-                      return buildStatusBar(
-                        backgroundColor,
-                        statusBarBrightness,
-                        statusBarIconBrightness,
-                      );
-                    }
-                    return AnimatedBuilder(
-                      animation: animation,
-                      builder: (context, _) => TweenAnimationBuilder<double>(
-                        tween: Tween<double>(
-                          begin: animation.isCompleted ? 1.0 : 0.0,
-                          end: continuous
-                              ? (animation.value >= 0.78 ? 1.0 : 0.0)
-                              : animation.value,
-                        ),
-                        duration: continuous
-                            ? const Duration(milliseconds: 200)
-                            : Duration.zero,
-                        curve: Curves.easeInOut,
-                        builder: (context, value, _) {
-                          if (value == 1) {
-                            return buildStatusBar(
-                              backgroundColor,
-                              statusBarBrightness,
-                              statusBarIconBrightness,
-                            );
-                          }
-                          final color = Color.lerp(
-                            sourceTheme.surface,
-                            backgroundColor,
-                            value,
-                          )!;
-                          final barBrightness =
-                              ThemeData.estimateBrightnessForColor(color);
-                          return buildStatusBar(
-                            color,
-                            barBrightness,
-                            barBrightness.reverse,
-                          );
-                        },
-                      ),
+                    final animateFromHome =
+                        _openedFromHome &&
+                        isPortrait &&
+                        !isFullScreen &&
+                        sourceTheme.brightness == Brightness.light &&
+                        !MediaQuery.disableAnimationsOf(context);
+                    return VideoStatusBar(
+                      height: padding.top,
+                      brightness: colorScheme.brightness,
+                      background: backgroundColor,
+                      source: sourceTheme.surface,
+                      animation: animateFromHome
+                          ? ModalRoute.of(context)?.animation ??
+                                kAlwaysCompleteAnimation
+                          : kAlwaysCompleteAnimation,
+                      coverTransition: continuous,
                     );
                   },
                 ),

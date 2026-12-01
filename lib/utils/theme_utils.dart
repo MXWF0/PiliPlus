@@ -5,7 +5,8 @@ import 'package:PiliPlus/utils/font_utils.dart';
 import 'package:PiliPlus/utils/soft_dynamic_colors.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoThemeData;
-import 'package:flutter/foundation.dart' show PlatformDispatcher;
+import 'package:flutter/foundation.dart'
+    show PlatformDispatcher, TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 abstract final class ThemeUtils {
@@ -38,7 +39,9 @@ abstract final class ThemeUtils {
       colorScheme = SoftDynamicColors.apply(colorScheme);
     }
     final fontWeight = Pref.appFontWeight;
-    final fontFamily = FontUtils.fontFamily;
+    final fontFamily =
+        FontUtils.fontFamily ??
+        (defaultTargetPlatform == TargetPlatform.android ? 'sans-serif' : null);
 
     TextTheme? textTheme;
     if (fontWeight != .normal) {
