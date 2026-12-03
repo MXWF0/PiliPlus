@@ -1,7 +1,7 @@
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/image/image_save.dart';
-import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
+import 'package:PiliPlus/mx/player/video_cover_source.dart';
 import 'package:PiliPlus/models/search/result.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
@@ -22,13 +22,22 @@ class SearchPgcItem extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => VideoCoverSource(
+    identity: (item, item.cover),
+    builder: _buildCard,
+  );
+
+  Widget _buildCard(BuildContext context, VideoCoverAnchor cover) {
     final ThemeData theme = Theme.of(context);
     const TextStyle style = TextStyle(fontSize: 13);
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
-        onTap: () => PageUtils.viewPgc(seasonId: item.seasonId),
+        onTap: () => PageUtils.viewPgc(
+          seasonId: item.seasonId,
+          canOpen: () => context.mounted && ModalRoute.of(context)!.isCurrent,
+          coverMotion: (dimension) => cover.motion(context, dimension),
+        ),
         onLongPress: onLongPress,
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
         child: Padding(
@@ -42,7 +51,8 @@ class SearchPgcItem extends StatelessWidget {
               Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  NetworkImgLayer(
+                  cover.thumbnail(
+                    context,
                     width: 111,
                     height: 148,
                     src: item.cover,

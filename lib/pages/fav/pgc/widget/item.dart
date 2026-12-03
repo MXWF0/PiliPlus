@@ -1,7 +1,7 @@
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
-import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
+import 'package:PiliPlus/mx/player/video_cover_source.dart';
 import 'package:PiliPlus/common/widgets/select_mask.dart';
 import 'package:PiliPlus/models/common/badge_type.dart';
 import 'package:PiliPlus/models_new/fav/fav_pgc/list.dart';
@@ -32,7 +32,12 @@ class FavPgcItem extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => VideoCoverSource(
+    identity: (item, item.cover),
+    builder: _buildCard,
+  );
+
+  Widget _buildCard(BuildContext context, VideoCoverAnchor cover) {
     final colorScheme = ColorScheme.of(context);
     return Material(
       type: MaterialType.transparency,
@@ -45,7 +50,12 @@ class FavPgcItem extends StatelessWidget {
                 onSelect();
                 return;
               }
-              PageUtils.viewPgc(seasonId: item.seasonId);
+              PageUtils.viewPgc(
+                seasonId: item.seasonId,
+                canOpen: () =>
+                    context.mounted && ModalRoute.of(context)!.isCurrent,
+                coverMotion: (dimension) => cover.motion(context, dimension),
+              );
             },
             onLongPress: onLongPress,
             onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
@@ -64,7 +74,8 @@ class FavPgcItem extends StatelessWidget {
                         return Stack(
                           clipBehavior: Clip.none,
                           children: [
-                            NetworkImgLayer(
+                            cover.thumbnail(
+                              context,
                               src: item.cover,
                               width: boxConstraints.maxWidth,
                               height: boxConstraints.maxHeight,

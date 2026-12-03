@@ -33,7 +33,7 @@ class _Item extends HorizontalVideoModel {
 
 void main() {
   testWidgets(
-    'shared search card gates motion by loaded cover and known video dimensions',
+    'shared card flies from the loaded cover and retains playlist context',
     (tester) async {
       late Directory dir;
       await tester.runAsync(() async {
@@ -80,6 +80,7 @@ void main() {
         for (final size in [
           Dimension(width: 1920, height: 1080),
           Dimension(width: 1080, height: 1920),
+          Dimension(width: 1080, height: 1080),
           null,
         ]) {
           final item = _Item(size);
@@ -96,7 +97,10 @@ void main() {
                       child: SizedBox(
                         width: 500,
                         height: 150,
-                        child: VideoCardH(videoItem: item, coverMotion: true),
+                        child: VideoCardH(
+                          videoItem: item,
+                          extraArguments: const {'mediaId': 42},
+                        ),
                       ),
                     ),
                   ),
@@ -118,23 +122,27 @@ void main() {
           await tester.pumpAndSettle();
           // Exercise the real loaded-image notification, then the card's tap path.
           if (loaded) {
-            tester
-                .widget<NetworkImgLayer>(find.byType(NetworkImgLayer))
-                .onImageReady!(image);
+            final thumbnail = tester.widget<NetworkImgLayer>(
+              find.byType(NetworkImgLayer),
+            );
+            expect(thumbnail.getPlaceHolderImage!(), isNull);
+            thumbnail.onImageReady!(image);
+            expect(thumbnail.getPlaceHolderImage!(), same(image));
           }
           await tester.tap(find.byType(InkWell).first);
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 100));
           final args = Get.arguments as Map;
           expect(args['cid'], 1);
-          if (size != null && size.width != size.height && loaded) {
+          expect(args['mediaId'], 42);
+          if (loaded) {
             expect(args['coverTransition'], isA<CoverTransitionData>());
             final transition = args['coverTransition'] as CoverTransitionData;
             expect(
               transition.image,
               same(image),
             );
-            if (size.width! < size.height!) {
+            if (size?.isVertical == true) {
               expect(transition.contentAspectRatio, closeTo(9 / 16, .0001));
             } else {
               expect(transition.contentAspectRatio, isNull);

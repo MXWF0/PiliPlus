@@ -1,7 +1,7 @@
 abstract final class Constants {
   static const appName = 'PiliPlus';
   static const sourceCodeUrl = 'https://github.com/bggRGjQaUbCoE/PiliPlus';
-  static const mxRepository = 'MXWF0/PiliPlus';
+  static const mxRepository = 'MXWF0/PiliPlus_MX';
   static const mxSourceCodeUrl = 'https://github.com/$mxRepository';
 
   // 27eb53fc9058f8c3  移动端 Android

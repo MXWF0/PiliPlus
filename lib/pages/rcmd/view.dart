@@ -1,13 +1,15 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/skeleton/video_card_v.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/list_body.dart';
 import 'package:PiliPlus/common/widgets/scroll_under_toolbar.dart';
-import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/video_card/video_card_v.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/mx/config/config_bus.dart';
+import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/pages/rcmd/controller.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -60,39 +62,50 @@ class _RcmdPageState extends State<RcmdPage>
         ),
       ),
     );
-    if (PlatformUtils.isDesktop && Pref.showRefreshFAB) {
-      return ScaffoldLayout(
-        body: child,
-        fab: Padding(
-          padding: const .only(
-            right: kFloatingActionButtonMargin,
-            bottom: 80 + kFloatingActionButtonMargin,
-          ),
-          child: FloatingActionButton(
-            tooltip: '刷新',
-            onPressed: controller.toTopAndRefresh,
-            backgroundColor: colorScheme.secondaryContainer,
-            foregroundColor: colorScheme.onSecondaryContainer,
-            child: const Icon(Icons.refresh),
-          ),
-        ),
-      );
-    }
+    final showFab = PlatformUtils.isDesktop && Pref.showRefreshFAB;
+    final main = Get.find<MainController>();
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
     return Stack(
       fit: StackFit.expand,
       children: [
         child,
-        Positioned(
-          right: 16,
-          bottom: 92,
-          child: Obx(
-            () => controller.hasFreshRecommendations
-                ? ActionChip(
-                    label: const Text('有新推荐'),
-                    onPressed: controller.showFreshRecommendations,
-                  )
-                : const SizedBox.shrink(),
-          ),
+        Obx(
+          () {
+            final navigationHeight = main.bottomNavHeight.value;
+            final hasFresh = controller.hasFreshRecommendations;
+            return ValueListenableBuilder<double?>(
+              valueListenable: main.bottomNavVisibility,
+              builder: (context, visible, _) {
+                final bottom = math.max(
+                  safeBottom,
+                  navigationHeight * (visible ?? 1),
+                );
+                return Positioned(
+                  right: kFloatingActionButtonMargin,
+                  bottom: bottom + kFloatingActionButtonMargin,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (hasFresh)
+                        ActionChip(
+                          label: const Text('有新推荐'),
+                          onPressed: controller.showFreshRecommendations,
+                        ),
+                      if (hasFresh && showFab) const SizedBox(height: 8),
+                      if (showFab)
+                        FloatingActionButton(
+                          tooltip: '刷新',
+                          onPressed: controller.toTopAndRefresh,
+                          backgroundColor: colorScheme.secondaryContainer,
+                          foregroundColor: colorScheme.onSecondaryContainer,
+                          child: const Icon(Icons.refresh),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
         ),
       ],
     );

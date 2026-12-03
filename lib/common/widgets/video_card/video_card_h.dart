@@ -30,8 +30,9 @@ class VideoCardH extends StatefulWidget {
     this.onTap,
     this.onViewLater,
     this.onRemove,
-    this.coverMotion = false,
+    this.coverMotion = true,
     this.isHomeFeed = false,
+    this.extraArguments,
   });
   final HorizontalVideoModel videoItem;
   final VoidCallback? onTap;
@@ -39,6 +40,7 @@ class VideoCardH extends StatefulWidget {
   final VoidCallback? onRemove;
   final bool coverMotion;
   final bool isHomeFeed;
+  final Map<String, Object?>? extraArguments;
 
   @override
   State<VideoCardH> createState() => _VideoCardHState();
@@ -69,13 +71,16 @@ class _VideoCardHState extends State<VideoCardH> {
   }
 
   Future<void> _open() async {
-    if (!_candidate) return pushVideoH(videoItem);
+    if (!_candidate) {
+      return pushVideoH(videoItem, extraArguments: widget.extraArguments);
+    }
     if (_opening) return;
     _opening = true;
     final item = videoItem;
     try {
       await pushVideoH(
         item,
+        extraArguments: widget.extraArguments,
         openVideo: (cid, dimension, prefetch) async {
           if (!mounted ||
               !identical(item, videoItem) ||
@@ -90,11 +95,8 @@ class _VideoCardHState extends State<VideoCardH> {
           );
           final motion =
               _candidate &&
-                  width != null &&
-                  height != null &&
-                  width > 0 &&
-                  height > 0 &&
-                  (width > height || portraitAspectRatio != null) &&
+                  (dimension?.isVertical != true ||
+                      portraitAspectRatio != null) &&
                   _coverImage != null &&
                   !MediaQuery.disableAnimationsOf(context) &&
                   (PlPlayerController.instance?.videoController == null ||
@@ -115,6 +117,7 @@ class _VideoCardHState extends State<VideoCardH> {
             title: item.title,
             dimension: dimension,
             coverTransition: motion,
+            extraArguments: widget.extraArguments,
           );
         },
       );
@@ -177,6 +180,9 @@ class _VideoCardHState extends State<VideoCardH> {
                                   height: maxHeight,
                                   onImageReady: _candidate
                                       ? (image) => _coverImage = image
+                                      : null,
+                                  getPlaceHolderImage: _candidate
+                                      ? () => _coverImage
                                       : null,
                                 ),
                               ),
@@ -337,6 +343,7 @@ class _VideoCardHState extends State<VideoCardH> {
 
 Future<void> pushVideoH(
   HorizontalVideoModel videoItem, {
+  Map<String, Object?>? extraArguments,
   Future<void> Function(
     int cid,
     Dimension? dimension,
@@ -379,7 +386,7 @@ Future<void> pushVideoH(
   }
   if (cid != null) {
     if (openVideo != null) return openVideo(cid, dimension, prefetch);
-    PageUtils.toVideoPage(
+    await PageUtils.toVideoPage(
       bvid: videoItem.bvid,
       aid: videoItem.aid,
       prefetch: prefetch,
@@ -387,6 +394,7 @@ Future<void> pushVideoH(
       cover: videoItem.cover,
       title: videoItem.title,
       dimension: dimension,
+      extraArguments: extraArguments,
     );
   }
 }

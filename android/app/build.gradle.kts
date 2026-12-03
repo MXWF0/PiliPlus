@@ -20,6 +20,7 @@ if (!isBuiltInKotlinEnabled) {
 android {
     namespace = "com.example.piliplus"
     compileSdk = 37
+    buildToolsVersion = "37.0.0"
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

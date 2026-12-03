@@ -2,6 +2,7 @@ import 'package:PiliPlus/http/search.dart';
 import 'package:PiliPlus/http/user.dart';
 import 'package:PiliPlus/http/video.dart';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
+import 'package:PiliPlus/mx/navigation/bili_video_link.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
@@ -12,13 +13,35 @@ import 'package:get/get.dart';
 
 class SharedVideo {
   static const channel = MethodChannel('com.example.piliplus/share');
+  static Future<void> waitForActivity() =>
+      channel.invokeMethod<void>('waitForActivity');
   static final _episode = RegExp(r'^(ep|ss)(\d+)$');
 
   static bool isBilibili(Uri uri) =>
+      uri.userInfo.isEmpty &&
       (uri.scheme == 'https' || uri.scheme == 'http') &&
-      (uri.host == 'bilibili.com' ||
-          uri.host.endsWith('.bilibili.com') ||
-          uri.host == 'b23.tv');
+      (BiliVideoLink.isBilibiliHost(uri.host.toLowerCase()) ||
+          uri.host.toLowerCase() == 'b23.tv');
+
+  static Future<Uri> resolve(
+    String text, {
+    Future<String?> Function(String) redirect = UrlUtils.parseRedirectUrl,
+  }) async {
+    final link = BiliVideoLink.parse(text);
+    if (link == null || !isBilibili(link)) {
+      throw PlatformException(code: 'link', message: '仅支持 B 站视频');
+    }
+    if (link.host.toLowerCase() != 'b23.tv') return link;
+    final resolved = await redirect(link.toString());
+    final target = resolved == null ? null : Uri.tryParse(resolved);
+    if (target == null ||
+        !isBilibili(target) ||
+        target.host.toLowerCase() == 'b23.tv' ||
+        !BiliVideoLink.isVideo(target)) {
+      throw PlatformException(code: 'link', message: '无法解析短链接');
+    }
+    return target;
+  }
 
   static void install() {
     channel.setMethodCallHandler((call) async {
@@ -26,28 +49,18 @@ class SharedVideo {
         throw MissingPluginException(call.method);
       }
       final shared = call.arguments;
-      final parsed = shared is String ? Uri.tryParse(shared) : null;
-      if (parsed == null) {
+      if (shared is! String) {
         throw PlatformException(code: 'link', message: '无法识别分享链接');
       }
-      var link = parsed;
-      if (!isBilibili(link)) {
-        throw PlatformException(code: 'link', message: '仅支持 B 站视频');
-      }
-      if (link.host == 'b23.tv') {
-        final resolved = await UrlUtils.parseRedirectUrl(link.toString());
-        final target = resolved == null ? null : Uri.tryParse(resolved);
-        if (target == null || !isBilibili(target)) {
-          throw PlatformException(code: 'link', message: '无法解析短链接');
-        }
-        link = target;
-      }
+      final link = await resolve(shared);
       final later = call.method == 'later';
       if (later && !Accounts.main.isLogin) {
         throw PlatformException(code: 'account', message: '请先登录 PiliPlus');
       }
-      final path = link.pathSegments;
-      if (path case ['video', final id, ...]) {
+      final path = link.pathSegments.where((part) => part.isNotEmpty).toList();
+      if (path.last case final id
+          when IdUtils.avRegexExact.hasMatch(id) ||
+              IdUtils.bvRegexExact.hasMatch(id)) {
         final media = IdUtils.matchAvorBv(input: id);
         if (media.isNotEmpty) {
           final bvid = media.bv ?? IdUtils.av2bv(media.av!);

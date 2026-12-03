@@ -10,6 +10,7 @@ class PlaybackFrameHold extends ChangeNotifier {
   static const _holdLimit = Duration(seconds: 3);
 
   ui.Image? _frame;
+  WidgetsBinding? _frameBinding;
   bool _fading = false;
   int _generation = 0;
   Timer? _deadline, _fade;
@@ -78,8 +79,20 @@ class PlaybackFrameHold extends ChangeNotifier {
     if (previous == null) return;
     _frame = null;
     _fading = false;
+    final binding = _frameBinding;
+    _frameBinding = null;
     notifyListeners();
-    previous.dispose();
+    _release(previous, binding);
+  }
+
+  static void _release(ui.Image image, WidgetsBinding? binding) {
+    if (binding == null) {
+      image.dispose();
+      return;
+    }
+    binding
+      ..addPostFrameCallback((_) => image.dispose())
+      ..ensureVisualUpdate();
   }
 
   @override
@@ -87,8 +100,9 @@ class PlaybackFrameHold extends ChangeNotifier {
     _generation++;
     _deadline?.cancel();
     _fade?.cancel();
-    _frame?.dispose();
+    if (_frame case final frame?) _release(frame, _frameBinding);
     _frame = null;
+    _frameBinding = null;
     super.dispose();
   }
 }
@@ -112,23 +126,30 @@ class PlaybackFrameSurface extends StatelessWidget {
     builder: (context, video) {
       final frame = hold.frame;
       if (frame == null) return video!;
+      hold._frameBinding = WidgetsBinding.instance;
       final pixelRatio = MediaQuery.devicePixelRatioOf(context);
       return Stack(
+        alignment: Alignment.center,
         children: [
+          SizedBox(
+            width:
+                (aspectRatio == null
+                    ? frame.width.toDouble()
+                    : frame.height * aspectRatio!) /
+                pixelRatio,
+            height: frame.height / pixelRatio,
+          ),
           Positioned.fill(child: video!),
-          IgnorePointer(
-            child: AnimatedOpacity(
-              duration: PlaybackFrameHold.fadeDuration,
-              opacity: hold.fading ? 0 : 1,
-              child: RawImage(
-                image: frame,
-                fit: BoxFit.fill,
-                width:
-                    (aspectRatio == null
-                        ? frame.width.toDouble()
-                        : frame.height * aspectRatio!) /
-                    pixelRatio,
-                height: frame.height / pixelRatio,
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                duration: PlaybackFrameHold.fadeDuration,
+                opacity: hold.fading ? 0 : 1,
+                child: RawImage(
+                  image: frame,
+                  alignment: Alignment.center,
+                  fit: aspectRatio == null ? BoxFit.contain : BoxFit.fill,
+                ),
               ),
             ),
           ),

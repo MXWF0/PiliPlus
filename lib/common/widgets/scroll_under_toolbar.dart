@@ -32,11 +32,15 @@ class ToolbarScrollInset extends InheritedWidget {
     super.key,
     required this.extent,
     required this.onLeadingExtent,
+    this.onFloatingExtent,
+    this.readableTint,
     required super.child,
   });
 
   final double extent;
   final ValueChanged<double> onLeadingExtent;
+  final ValueChanged<double>? onFloatingExtent;
+  final Color? readableTint;
 
   static ToolbarScrollInset? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ToolbarScrollInset>();
@@ -44,7 +48,9 @@ class ToolbarScrollInset extends InheritedWidget {
   @override
   bool updateShouldNotify(ToolbarScrollInset oldWidget) =>
       oldWidget.extent != extent ||
-      oldWidget.onLeadingExtent != onLeadingExtent;
+      oldWidget.onLeadingExtent != onLeadingExtent ||
+      oldWidget.onFloatingExtent != onFloatingExtent ||
+      oldWidget.readableTint != readableTint;
 }
 
 class ScrollUnderToolbar extends StatefulWidget {
@@ -58,6 +64,7 @@ class ScrollUnderToolbar extends StatefulWidget {
     required this.toolbar,
     this.backdropGradient,
     this.keepBackdropAtTop = false,
+    this.readableBackdrop = false,
     this.animateOffset,
     this.toolbarAtOffset,
   });
@@ -70,6 +77,7 @@ class ScrollUnderToolbar extends StatefulWidget {
   final Widget toolbar;
   final LinearGradient? backdropGradient;
   final bool keepBackdropAtTop;
+  final bool readableBackdrop;
   final Widget Function(Widget Function(double offset) builder)? animateOffset;
   final Widget Function(double offset)? toolbarAtOffset;
 
@@ -89,6 +97,8 @@ class _ScrollUnderToolbarState extends State<ScrollUnderToolbar> {
 
   final _leadingExtents = <int, double>{};
   final _reportLeading = <int, ValueChanged<double>>{};
+  final _visibleFloatingHeaders = <int>{};
+  final _reportFloating = <int, ValueChanged<double>>{};
 
   @override
   void initState() {
@@ -104,6 +114,7 @@ class _ScrollUnderToolbarState extends State<ScrollUnderToolbar> {
       _visibleOverlap = 0;
       _offsets.clear();
       _leadingExtents.clear();
+      _visibleFloatingHeaders.clear();
     }
     if (oldWidget.controller != widget.controller ||
         oldWidget.keepBackdropAtTop != widget.keepBackdropAtTop) {
@@ -187,6 +198,11 @@ class _ScrollUnderToolbarState extends State<ScrollUnderToolbar> {
     final extent = widget.extent;
     final wallpaper = ToolbarWallpaper.isVisible(context);
     final backing = wallpaper ? Colors.transparent : scheme.surface;
+    final readableTint = widget.readableBackdrop
+        ? scheme.surface.withValues(
+            alpha: scheme.brightness == Brightness.dark ? .93 : .95,
+          )
+        : null;
     final keepBackdropAtTop = widget.keepBackdropAtTop;
     const homeFeatherExtent = 32.0;
     final feather = keepBackdropAtTop ? homeFeatherExtent : 28.0;
@@ -227,7 +243,12 @@ class _ScrollUnderToolbarState extends State<ScrollUnderToolbar> {
                 // Keep the home filter mounted, but leave the first row
                 // clear until the list scrolls under the toolbar.
                 final useBlur = canBlur && (keepBackdropAtTop || progress > 0);
-                final overflow = keepBackdropAtTop
+                final joined =
+                    readableTint != null &&
+                    _visibleFloatingHeaders.contains(widget.controller.index);
+                final overflow = joined
+                    ? 0.0
+                    : keepBackdropAtTop
                     ? feather * progress
                     : feather;
                 final fade = keepBackdropAtTop
@@ -235,7 +256,27 @@ class _ScrollUnderToolbarState extends State<ScrollUnderToolbar> {
                     : 0.0;
                 final backdropHeight = visibleHeight + overflow;
                 final gradient = widget.backdropGradient;
-                final overlay = keepBackdropAtTop
+                final overlay = readableTint != null
+                    ? DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            stops: [
+                              0,
+                              if (!joined) visibleHeight / backdropHeight,
+                              1,
+                            ],
+                            colors: [
+                              scheme.surface.withValues(alpha: .98),
+                              Color.lerp(backing, readableTint, progress)!,
+                              if (!joined) Colors.transparent,
+                            ],
+                          ),
+                        ),
+                        child: const SizedBox.expand(),
+                      )
+                    : keepBackdropAtTop
                     ? _homeBackdrop(
                         scheme,
                         (1 - fade / backdropHeight).clamp(0.0, 1.0),
@@ -276,7 +317,9 @@ class _ScrollUnderToolbarState extends State<ScrollUnderToolbar> {
                         bottom: -overflow,
                         child: useBlur
                             ? MxContinuousBlurStack(
-                                featherExtent: fade,
+                                featherExtent: readableTint != null
+                                    ? (joined ? 1.0 : feather)
+                                    : fade,
                                 progress: keepBackdropAtTop ? 1 : progress,
                                 overlay: overlay,
                               )
@@ -303,7 +346,7 @@ class _ScrollUnderToolbarState extends State<ScrollUnderToolbar> {
           controller: widget.controller,
           children: [
             for (final (index, page) in widget.pages.indexed)
-              _buildPage(index, page, enabled ? extent : 0),
+              _buildPage(index, page, enabled ? extent : 0, readableTint),
           ],
         ),
         Positioned(
@@ -357,7 +400,12 @@ class _ScrollUnderToolbarState extends State<ScrollUnderToolbar> {
     );
   }
 
-  Widget _buildPage(int index, Widget page, double extent) {
+  Widget _buildPage(
+    int index,
+    Widget page,
+    double extent,
+    Color? readableTint,
+  ) {
     final inset = widget.underlaps.contains(index) ? extent : 0.0;
     void report(ScrollMetrics metrics, int depth) {
       if (inset == 0 ||
@@ -378,6 +426,18 @@ class _ScrollUnderToolbarState extends State<ScrollUnderToolbar> {
 
     final content = ToolbarScrollInset(
       extent: inset,
+      readableTint: inset > 0 ? readableTint : null,
+      onFloatingExtent: readableTint == null || inset == 0
+          ? null
+          : _reportFloating.putIfAbsent(
+              index,
+              () => (extent) {
+                final changed = extent > 0
+                    ? _visibleFloatingHeaders.add(index)
+                    : _visibleFloatingHeaders.remove(index);
+                if (changed) _notifyOverlap();
+              },
+            ),
       onLeadingExtent: _reportLeading.putIfAbsent(
         index,
         () =>

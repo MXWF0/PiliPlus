@@ -14,10 +14,13 @@ class LiveClipButton extends StatefulWidget {
     super.key,
     required this.isPlaying,
     required this.source,
+    this.prepareRecording,
   });
 
   final bool Function() isPlaying;
   final Uri? Function() source;
+  @visibleForTesting
+  final Future<LiveFragmentRecording?> Function(Uri)? prepareRecording;
 
   @override
   State<LiveClipButton> createState() => _LiveClipButtonState();
@@ -27,7 +30,8 @@ class _LiveClipButtonState extends State<LiveClipButton> {
   LiveFragmentRecording? _recording;
   Timer? _limit;
   OfflineExport? _export;
-  bool _busy = false;
+  bool _starting = false;
+  bool _finishing = false;
 
   @override
   void dispose() {
@@ -51,11 +55,13 @@ class _LiveClipButtonState extends State<LiveClipButton> {
 
   @override
   Widget build(BuildContext context) {
-    if (!OfflineExport.isSupported) return const SizedBox.shrink();
+    if (!OfflineExport.isSupported && widget.prepareRecording == null) {
+      return const SizedBox.shrink();
+    }
     final recording = _recording != null;
     return IconButton(
       tooltip: recording ? '停止录制并导出' : '录制直播片段（最多 30 秒）',
-      onPressed: _busy
+      onPressed: _starting || _finishing
           ? null
           : recording
           ? _finish
@@ -78,39 +84,56 @@ class _LiveClipButtonState extends State<LiveClipButton> {
       SmartDialog.showToast('当前直播没有可录制的分片线路');
       return;
     }
-    setState(() => _busy = true);
+    setState(() => _starting = true);
     Directory? directory;
     try {
-      if (!await ImageUtils.checkPermissionDependOnSdkInt() || !mounted) return;
-      directory = await (await getTemporaryDirectory()).createTemp('mx-live-');
-      if (!mounted) return;
-      final file = File.fromUri(directory.uri.resolve('stream.mp4'));
-      final recording = _recording = LiveFragmentRecording(file, source);
+      final LiveFragmentRecording? recording;
+      if (widget.prepareRecording case final prepare?) {
+        recording = await prepare(source);
+        directory = recording?.file.parent;
+        if (recording != null && !mounted) {
+          recording.stop();
+          await recording.completion;
+        }
+      } else {
+        if (!await ImageUtils.checkPermissionDependOnSdkInt() || !mounted) {
+          return;
+        }
+        directory = await (await getTemporaryDirectory()).createTemp(
+          'mx-live-',
+        );
+        if (!mounted) return;
+        final file = File.fromUri(directory.uri.resolve('stream.mp4'));
+        recording = LiveFragmentRecording(file, source);
+      }
+      if (recording == null || !mounted) return;
+      _recording = recording;
+      directory = null; // The recording now owns the temporary directory.
+      _limit = Timer(const Duration(seconds: 30), _finish);
+      SmartDialog.showToast('已开始录制直播片段');
       unawaited(
         recording.completion.then<void>(
           (_) => _finish(),
           onError: (Object _, StackTrace _) => _finish(),
         ),
       );
-      _limit = Timer(const Duration(seconds: 30), _finish);
-      SmartDialog.showToast('已开始录制直播片段');
     } on FileSystemException catch (error) {
       debugPrint('Live clip start: $error');
       if (mounted) SmartDialog.showToast('无法创建直播录制文件');
     } finally {
-      if (directory != null && _recording == null) await _remove(directory);
-      if (mounted) setState(() => _busy = false);
+      if (directory != null) await _remove(directory);
+      if (mounted) setState(() => _starting = false);
     }
   }
 
   Future<void> _finish() async {
     final recording = _recording;
-    if (recording == null || _busy || !mounted) return;
+    if (recording == null || _finishing || !mounted) return;
     final directory = recording.file.parent;
     final export = _export = OfflineExport();
     setState(() {
       _recording = null;
-      _busy = true;
+      _finishing = true;
     });
     _limit?.cancel();
     recording.stop();
@@ -141,7 +164,7 @@ class _LiveClipButtonState extends State<LiveClipButton> {
     } finally {
       await _remove(directory);
       _export = null;
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _finishing = false);
     }
   }
 

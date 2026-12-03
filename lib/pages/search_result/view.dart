@@ -72,19 +72,7 @@ class _SearchResultPageState extends State<SearchResultPage>
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final glass = AdvancedMaterials.isEnabled(context);
-    final isDark = colors.brightness == Brightness.dark;
     final canPop = ModalRoute.of(context)?.impliesAppBarDismissal == true;
-    final capsuleColor = glass
-        ? (isDark
-              ? Color.alphaBlend(
-                  colors.onSecondaryContainer.withValues(alpha: 0.12),
-                  AdvancedMaterials.tint(colors),
-                )
-              : Color.alphaBlend(
-                  Colors.white.withValues(alpha: 0.48),
-                  AdvancedMaterials.tint(colors),
-                ))
-        : colors.surfaceContainerHighest.withValues(alpha: 0.72);
     final appBar = AppBar(
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
@@ -121,7 +109,7 @@ class _SearchResultPageState extends State<SearchResultPage>
           margin: const EdgeInsetsDirectional.only(end: 14),
           padding: const EdgeInsets.symmetric(horizontal: 14),
           decoration: BoxDecoration(
-            color: capsuleColor,
+            color: colors.surfaceContainerHighest,
             borderRadius: const BorderRadius.all(Radius.circular(20)),
             border: Border.fromBorderSide(
               glass
@@ -143,7 +131,9 @@ class _SearchResultPageState extends State<SearchResultPage>
               Expanded(
                 child: Text(
                   _searchResultController.keyword,
-                  style: theme.textTheme.titleMedium,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    color: colors.onSurface,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -191,7 +181,7 @@ class _SearchResultPageState extends State<SearchResultPage>
           const TextStyle(fontSize: 13),
       dividerColor: Colors.transparent,
       dividerHeight: 0,
-      unselectedLabelColor: theme.colorScheme.outline,
+      unselectedLabelColor: colors.onSurface,
       tabAlignment: TabAlignment.start,
       onTap: (index) {
         if (!_tabController.indexIsChanging) {
@@ -241,6 +231,7 @@ class _SearchResultPageState extends State<SearchResultPage>
         .toList();
     return SimpleScaffold(
       body: ScrollUnderToolbar(
+        readableBackdrop: true,
         extent:
             AppBar.preferredHeightFor(context, appBar.preferredSize) +
             MediaQuery.paddingOf(context).top +

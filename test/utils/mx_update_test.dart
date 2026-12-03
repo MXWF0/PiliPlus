@@ -17,7 +17,7 @@ Map<String, dynamic> _release(
 
 Map<String, String> _asset(
   String name, {
-  String repo = 'MXWF0/PiliPlus',
+  String repo = 'MXWF0/PiliPlus_MX',
 }) => {
   'name': name,
   'browser_download_url':
@@ -58,7 +58,7 @@ void main() {
   test('automatic update source is the MX fork', () {
     expect(
       Api.mxReleases,
-      'https://api.github.com/repos/MXWF0/PiliPlus/releases',
+      'https://api.github.com/repos/MXWF0/PiliPlus_MX/releases',
     );
   });
 
@@ -135,7 +135,7 @@ void main() {
         {
           ...asset,
           'browser_download_url':
-              'https://github.com/MXWF0/PiliPlus/releases/download/$tail',
+              'https://github.com/MXWF0/PiliPlus_MX/releases/download/$tail',
         },
     ];
     final release = Update.latestMxRelease(

@@ -623,6 +623,7 @@ abstract final class PageUtils {
     bool viewLater = false,
     bool Function()? canOpen,
     VoidCallback? onPop,
+    CoverTransitionData? Function(Dimension?)? coverMotion,
   }) {
     RegExpMatch? match = _pgcRegex.firstMatch(uri);
     if (match != null) {
@@ -637,6 +638,7 @@ abstract final class PageUtils {
           viewLater: viewLater,
           canOpen: canOpen,
           onPop: onPop,
+          coverMotion: coverMotion,
         );
       } else {
         return viewPugv(
@@ -678,6 +680,7 @@ abstract final class PageUtils {
     bool viewLater = false,
     bool Function()? canOpen,
     VoidCallback? onPop,
+    CoverTransitionData? Function(Dimension?)? coverMotion,
   }) async {
     try {
       SmartDialog.showLoading(msg: '资源获取中');
@@ -690,8 +693,11 @@ abstract final class PageUtils {
         );
 
         if (episode != null) {
+          final transition = coverMotion?.call(episode.dimension);
           final route = toVideoPage(
             videoType: .pgc,
+            coverTransition: transition,
+            dimension: transition == null ? null : episode.dimension,
             bvid: episode.bvid!,
             cid: episode.cid!,
             seasonId: response.seasonId!,

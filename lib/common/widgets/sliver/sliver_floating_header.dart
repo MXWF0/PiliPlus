@@ -57,9 +57,10 @@ class SliverFloatingHeaderWidget extends StatelessWidget {
           ? Colors.transparent
           : backgroundColor,
       glassTint: glass && glassOnOverlap
-          ? AdvancedMaterials.tint(scheme).withValues(
-              alpha: AdvancedMaterials.toolbarOpacity(scheme.brightness),
-            )
+          ? toolbar?.readableTint ??
+                AdvancedMaterials.tint(scheme).withValues(
+                  alpha: AdvancedMaterials.toolbarOpacity(scheme.brightness),
+                )
           : null,
       child: _SliverFloatingHeaderScroll(
         child: glassOnOverlap
@@ -171,7 +172,8 @@ class RenderSliverFloatingHeader extends RenderSliverSingleBoxAdapter {
 
   set toolbar(ToolbarScrollInset? value) {
     if (_toolbar?.extent == value?.extent &&
-        _toolbar?.onLeadingExtent == value?.onLeadingExtent) {
+        _toolbar?.onLeadingExtent == value?.onLeadingExtent &&
+        _toolbar?.onFloatingExtent == value?.onFloatingExtent) {
       return;
     }
     _toolbar = value;
@@ -248,6 +250,7 @@ class RenderSliverFloatingHeader extends RenderSliverSingleBoxAdapter {
     final available = math.max(0.0, remaining - inset);
     final visible = childExtent - effectiveScrollOffset;
     _visibleExtent = clampDouble(visible, 0.0, available);
+    toolbar?.onFloatingExtent?.call(_visibleExtent);
     _overlap =
         _visibleExtent -
         clampDouble(childExtent - scrollOffset, 0.0, available);

@@ -36,7 +36,7 @@ jobs:
           cache: false
 
       - name: Install Android SDK and NDK
-        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358"
+        run: sdkmanager "platforms;android-37.0" "platforms;android-36" "build-tools;37.0.0" "ndk;28.2.13676358"
 
       - run: flutter pub get --enforce-lockfile
 

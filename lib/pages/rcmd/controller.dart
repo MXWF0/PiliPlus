@@ -6,6 +6,7 @@ import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/video.dart';
 import 'package:PiliPlus/models/common/rcmd_source.dart';
+import 'package:PiliPlus/models/model_rec_video_item.dart';
 import 'package:PiliPlus/mx/feeds/recommendation_snapshot.dart';
 import 'package:PiliPlus/pages/common/common_controller.dart'
     show RefreshImplMixin;
@@ -19,7 +20,7 @@ import 'package:get/get.dart';
 
 class RcmdController extends CommonListController with RefreshImplMixin {
   @override
-  Object get dataScope => Accounts.main;
+  Object? get dataScope => Accounts.main;
 
   late bool enableSaveLastData = Pref.enableSaveLastData;
 
@@ -29,6 +30,7 @@ class RcmdController extends CommonListController with RefreshImplMixin {
   int? lastRefreshAt;
   late bool savedRcmdTip = Pref.savedRcmdTip;
   bool _usingSnapshot = false;
+  Future<void>? _snapshotRequest;
   final _freshRecommendations = Rxn<List<dynamic>>();
   bool get hasFreshRecommendations => _freshRecommendations.value != null;
 
@@ -64,8 +66,7 @@ class RcmdController extends CommonListController with RefreshImplMixin {
           : VideoHttp.decodeWebRecommendation;
       final videos = items.map(decode).nonNulls.toList();
       if (videos.isEmpty) return false;
-      _usingSnapshot = true;
-      loadingState.value = Success(videos);
+      applySnapshot(videos);
       return true;
     } on TypeError catch (error) {
       developer.log('Invalid recommendation snapshot item', error: error);
@@ -73,6 +74,42 @@ class RcmdController extends CommonListController with RefreshImplMixin {
     } on FormatException catch (error) {
       developer.log('Invalid recommendation snapshot item', error: error);
       return false;
+    }
+  }
+
+  @visibleForTesting
+  void applySnapshot(List<dynamic> videos) {
+    _usingSnapshot = true;
+    loadingState.value = Success(videos);
+  }
+
+  @override
+  Future<void> queryData([bool isRefresh = true]) {
+    if (!isRefresh || !_usingSnapshot || isClosed) {
+      return super.queryData(isRefresh);
+    }
+    return _snapshotRequest ??= _refreshSnapshot();
+  }
+
+  Future<void> _refreshSnapshot() async {
+    final scope = dataScope;
+    try {
+      await super.queryData();
+    } catch (error, stack) {
+      developer.log(
+        'Failed to refresh recommendation snapshot',
+        error: error,
+        stackTrace: stack,
+      );
+      if (!isClosed && _usingSnapshot && identical(scope, dataScope)) {
+        refreshError.value = const Error('推荐刷新失败，请重试');
+      }
+    } finally {
+      if (!isClosed && identical(scope, dataScope)) {
+        if (_usingSnapshot && refreshError.value != null) page = 0;
+        _usingSnapshot = false;
+        _snapshotRequest = null;
+      }
     }
   }
 
@@ -122,9 +159,16 @@ class RcmdController extends CommonListController with RefreshImplMixin {
 
   @override
   bool customHandleResponse(bool isRefresh, Success response) {
+    if (!isRefresh && page == 0 && loadingState.value.dataOrNull != null) {
+      _appendRecommendations(response.response as List<dynamic>);
+      return true;
+    }
     if (!isRefresh || !_usingSnapshot) return false;
     final fresh = response.response as List<dynamic>;
-    if (fresh.isEmpty) return true;
+    if (fresh.isEmpty) {
+      refreshError.value = const Error('暂时没有新推荐，请重试');
+      return true;
+    }
     if (scrollController.hasClients &&
         (scrollController.offset > 0 ||
             scrollController.position.isScrollingNotifier.value)) {
@@ -146,14 +190,46 @@ class RcmdController extends CommonListController with RefreshImplMixin {
   }
 
   @override
-  Future<void> onLoadMore() {
-    if (_usingSnapshot) return Future.value();
-    return super.onLoadMore();
+  Future<void> onLoadMore() async {
+    // The last card may request more from its builder.
+    final scope = dataScope;
+    await Future<void>.value();
+    if (_usingSnapshot && !isClosed && identical(scope, dataScope)) {
+      await queryData();
+    }
+    await Future<void>.value(_snapshotRequest);
+    if (isClosed ||
+        !identical(scope, dataScope) ||
+        _usingSnapshot ||
+        isLoading) {
+      return;
+    }
+    if (_freshRecommendations.value case final fresh?) {
+      _freshRecommendations.value = null;
+      _appendRecommendations(fresh);
+    }
+    if (page == 0) refreshError.value = null;
+    await super.onLoadMore();
   }
+
+  void _appendRecommendations(List<dynamic> fresh) {
+    final displayed = loadingState.value.dataOrNull!;
+    final seen = displayed.map(_recommendationId).toSet();
+    loadingState.value = Success([
+      ...displayed,
+      ...fresh.where((item) => seen.add(_recommendationId(item))),
+    ]);
+  }
+
+  static Object? _recommendationId(dynamic item) =>
+      item is BaseRcmdVideoItemModel
+      ? (item.goto, item.aid ?? item.param)
+      : item;
 
   @override
   Future<void> onReload() {
     _usingSnapshot = false;
+    _snapshotRequest = null;
     _freshRecommendations.value = null;
     return super.onReload();
   }

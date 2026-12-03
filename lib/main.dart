@@ -111,6 +111,8 @@ void main() async {
     Request();
     Request.setCookie();
     SharedVideo.install();
+    // A share can start this engine without a host for the system UI channel.
+    await SharedVideo.waitForActivity();
   }
 
   final enableLog = Pref.enableLog;

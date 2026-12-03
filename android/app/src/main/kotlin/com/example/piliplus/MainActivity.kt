@@ -9,6 +9,7 @@ import com.example.piliplus.mx.OfflineExportChannel
 import com.example.piliplus.mx.DownloadProgressChannel
 import com.example.piliplus.mx.PipChannel
 import com.example.piliplus.mx.DisplayChannel
+import com.example.piliplus.mx.ShareHostChannel
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -76,6 +77,7 @@ class MainActivity : AudioServiceActivity() {
                     })
                 }
             }
+        ShareHostChannel.install(flutterEngine)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {

@@ -1,10 +1,11 @@
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/image/image_save.dart';
-import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/stat/stat.dart';
 import 'package:PiliPlus/models/common/stat_type.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_rank/pgc_rank_item_model.dart';
+import 'package:PiliPlus/mx/player/video_cover_source.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
+import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -16,13 +17,24 @@ class PgcRankItem extends StatelessWidget {
   void onLongPress() => showPgcCover(title: item.title, cover: item.cover);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => VideoCoverSource(
+    identity: (item, item.cover),
+    builder: _buildCard,
+  );
+
+  Widget _buildCard(BuildContext context, VideoCoverAnchor cover) {
     return Material(
       type: MaterialType.transparency,
       child: InkWell(
         onTap: () {
-          if (item.url != null) {
-            PiliScheme.routePushFromUrl(item.url!);
+          if (item.url case final url?) {
+            final route = PageUtils.pushPgcFromUri(
+              url,
+              canOpen: () =>
+                  context.mounted && ModalRoute.of(context)!.isCurrent,
+              coverMotion: (dimension) => cover.motion(context, dimension),
+            );
+            if (route == null) PiliScheme.routePushFromUrl(url);
           }
         },
         onLongPress: onLongPress,
@@ -39,7 +51,8 @@ class PgcRankItem extends StatelessWidget {
                 aspectRatio: Style.aspectRatio3x4,
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    return NetworkImgLayer(
+                    return cover.thumbnail(
+                      context,
                       width: constraints.maxWidth,
                       height: constraints.maxHeight,
                       src: item.cover,

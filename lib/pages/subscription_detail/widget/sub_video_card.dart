@@ -1,12 +1,12 @@
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/image/image_save.dart';
-import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/stat/stat.dart';
 import 'package:PiliPlus/http/search.dart';
 import 'package:PiliPlus/models/common/badge_type.dart';
 import 'package:PiliPlus/models/common/stat_type.dart';
 import 'package:PiliPlus/models_new/sub/sub_detail/media.dart';
+import 'package:PiliPlus/mx/player/video_cover_source.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
@@ -25,7 +25,12 @@ class SubVideoCardH extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => VideoCoverSource(
+    identity: (videoItem, videoItem.cover),
+    builder: _buildCard,
+  );
+
+  Widget _buildCard(BuildContext context, VideoCoverAnchor cover) {
     void onLongPress() => imageSaveDialog(
       title: videoItem.title,
       cover: videoItem.cover,
@@ -37,13 +42,16 @@ class SubVideoCardH extends StatelessWidget {
         onTap: () async {
           final res = await SearchHttp.ab2cWithDimension(bvid: videoItem.bvid);
           final cid = res?.cid;
-          if (cid != null) {
+          if (cid != null &&
+              context.mounted &&
+              ModalRoute.of(context)!.isCurrent) {
             PageUtils.toVideoPage(
               bvid: videoItem.bvid,
               cid: cid,
               cover: videoItem.cover,
               title: videoItem.title,
               dimension: res!.dimension,
+              coverTransition: cover.motion(context, res.dimension),
             );
           }
         },
@@ -66,7 +74,8 @@ class SubVideoCardH extends StatelessWidget {
                     return Stack(
                       clipBehavior: Clip.none,
                       children: [
-                        NetworkImgLayer(
+                        cover.thumbnail(
+                          context,
                           src: videoItem.cover,
                           width: maxWidth,
                           height: maxHeight,

@@ -58,7 +58,7 @@ class _SearchUserPanelState
               () => Text(
                 '排序: ${controller.userOrderType!.value.label}',
                 maxLines: 1,
-                style: TextStyle(color: colorScheme.outline),
+                style: TextStyle(color: colorScheme.onSurface),
               ),
             ),
             const Spacer(),
@@ -66,7 +66,7 @@ class _SearchUserPanelState
               () => Text(
                 '用户类型: ${controller.userType!.value.label}',
                 maxLines: 1,
-                style: TextStyle(color: colorScheme.outline),
+                style: TextStyle(color: colorScheme.onSurface),
               ),
             ),
             const Spacer(),

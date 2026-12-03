@@ -2,16 +2,17 @@ import 'dart:io' show Platform;
 
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/image/image_save.dart';
-import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/pendant_avatar.dart';
 import 'package:PiliPlus/common/widgets/stat/stat.dart';
 import 'package:PiliPlus/common/widgets/video_card/video_card_h.dart'
     show pushVideoH;
 import 'package:PiliPlus/models/search/result.dart';
+import 'package:PiliPlus/mx/player/video_cover_source.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
+import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:get/get_core/src/get_main.dart';
@@ -142,6 +143,18 @@ Widget _buildVideoItem(
   ColorScheme colorScheme,
   EdgeInsets padding,
   SearchVideoItemModel video,
+) => VideoCoverSource(
+  identity: (video, video.cover),
+  builder: (context, cover) =>
+      _videoCard(context, cover, colorScheme, padding, video),
+);
+
+Widget _videoCard(
+  BuildContext context,
+  VideoCoverAnchor cover,
+  ColorScheme colorScheme,
+  EdgeInsets padding,
+  SearchVideoItemModel video,
 ) {
   void onLongPress() => imageSaveDialog(
     title: video.title,
@@ -155,7 +168,22 @@ Widget _buildVideoItem(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         behavior: .opaque,
-        onTap: () => pushVideoH(video),
+        onTap: () => pushVideoH(
+          video,
+          openVideo: (cid, dimension, prefetch) async {
+            if (!context.mounted || !ModalRoute.of(context)!.isCurrent) return;
+            await PageUtils.toVideoPage(
+              aid: video.aid,
+              bvid: video.bvid,
+              cid: cid,
+              cover: video.cover,
+              title: video.title,
+              prefetch: prefetch,
+              dimension: dimension,
+              coverTransition: cover.motion(context, dimension),
+            );
+          },
+        ),
         onLongPress: PlatformUtils.isMobile
             ? () {
                 Platform.isIOS
@@ -171,7 +199,8 @@ Widget _buildVideoItem(
             Stack(
               clipBehavior: .none,
               children: [
-                NetworkImgLayer(
+                cover.thumbnail(
+                  context,
                   src: video.cover,
                   width: _kItemWidth,
                   height: _kItemHeight,

@@ -1,11 +1,12 @@
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/image/image_save.dart';
-import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/http/search.dart';
 import 'package:PiliPlus/models/common/badge_type.dart';
 import 'package:PiliPlus/models_new/space/space_archive/item.dart';
 import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
+import 'package:PiliPlus/mx/player/tap_playback_prefetch.dart';
+import 'package:PiliPlus/mx/player/video_cover_source.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
@@ -19,17 +20,29 @@ class VideoCardVMemberHome extends StatelessWidget {
 
   const VideoCardVMemberHome(this.videoItem, {super.key});
 
-  Future<void> onPushDetail() async {
+  Future<void> onPushDetail(
+    BuildContext context,
+    VideoCoverAnchor cover,
+  ) async {
     String? goto = videoItem.goto;
     switch (goto) {
       case 'bangumi':
-        PageUtils.viewPgc(epId: .parse(videoItem.param!));
+        PageUtils.viewPgc(
+          epId: .parse(videoItem.param!),
+          canOpen: () => context.mounted && ModalRoute.of(context)!.isCurrent,
+          coverMotion: (dimension) => cover.motion(context, dimension),
+        );
         break;
 
       case 'av':
         if (videoItem.isPgc == true) {
           if (videoItem.uri?.isNotEmpty == true) {
-            PageUtils.viewPgcFromUri(videoItem.uri!);
+            PageUtils.pushPgcFromUri(
+              videoItem.uri!,
+              canOpen: () =>
+                  context.mounted && ModalRoute.of(context)!.isCurrent,
+              coverMotion: (dimension) => cover.motion(context, dimension),
+            );
           }
           return;
         }
@@ -43,20 +56,26 @@ class VideoCardVMemberHome extends StatelessWidget {
         bvid ??= IdUtils.av2bv(int.parse(aid!));
         int? cid = videoItem.cid;
         Dimension? dimension;
+        TapPlaybackPrefetch? prefetch;
         if (cid == null) {
+          prefetch = TapPlaybackPrefetch.beforeCid(bvid);
           if (await SearchHttp.ab2cWithDimension(aid: aid, bvid: bvid)
               case final res?) {
             cid = res.cid;
             dimension = res.dimension;
           }
         }
-        if (cid != null) {
+        if (cid != null &&
+            context.mounted &&
+            ModalRoute.of(context)!.isCurrent) {
           PageUtils.toVideoPage(
             bvid: bvid,
             cid: cid,
             cover: videoItem.cover,
             title: videoItem.title,
             dimension: dimension,
+            prefetch: prefetch,
+            coverTransition: cover.motion(context, dimension),
           );
         }
         break;
@@ -69,7 +88,12 @@ class VideoCardVMemberHome extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => VideoCoverSource(
+    identity: (videoItem, videoItem.cover),
+    builder: _buildCard,
+  );
+
+  Widget _buildCard(BuildContext context, VideoCoverAnchor cover) {
     void onLongPress() => imageSaveDialog(
       title: videoItem.title,
       cover: videoItem.cover,
@@ -78,7 +102,7 @@ class VideoCardVMemberHome extends StatelessWidget {
     );
     return Card(
       child: InkWell(
-        onTap: onPushDetail,
+        onTap: () => onPushDetail(context, cover),
         onLongPress: onLongPress,
         onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
         borderRadius: const .all(.circular(12)),
@@ -94,7 +118,8 @@ class VideoCardVMemberHome extends StatelessWidget {
                   return Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      NetworkImgLayer(
+                      cover.thumbnail(
+                        context,
                         src: videoItem.cover,
                         width: maxWidth,
                         height: maxHeight,

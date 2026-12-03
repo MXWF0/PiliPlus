@@ -76,12 +76,10 @@ class _VideoCardVState extends State<VideoCardV> {
   bool get _candidate {
     if (!widget.coverMotion ||
         !Pref.coverPageTransition ||
-        videoItem.goto != 'av' ||
-        videoItem.cid == null ||
-        videoItem is! RcmdVideoItemAppModel ||
-        videoItem.uri == null) {
+        videoItem.goto != 'av') {
       return false;
     }
+    if (videoItem is! RcmdVideoItemAppModel) return true;
     final aspectRatio = _videoAspectRatio;
     if (aspectRatio == null || aspectRatio == 1) return false;
     if (aspectRatio > 1) return true;
@@ -152,8 +150,13 @@ class _VideoCardVState extends State<VideoCardV> {
         }
         if (!mounted) return;
         if (cid != null) {
+          final portrait = CoverTransitionData.portraitAspectRatio(
+            dimension?.width,
+            dimension?.height,
+          );
           final motion =
               _candidate &&
+                  (dimension?.isVertical != true || portrait != null) &&
                   _coverImage != null &&
                   !MediaQuery.disableAnimationsOf(context) &&
                   PlPlayerController.instance?.videoController == null
@@ -161,9 +164,7 @@ class _VideoCardVState extends State<VideoCardV> {
                   tag: _coverTag,
                   image: _coverImage!,
                   radius: const BorderRadius.vertical(top: Radius.circular(12)),
-                  contentAspectRatio: _videoAspectRatio! < 1
-                      ? _videoAspectRatio
-                      : null,
+                  contentAspectRatio: portrait,
                 )
               : null;
           if (motion != null && _opening) return;

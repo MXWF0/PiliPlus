@@ -75,7 +75,7 @@ mixin SearchVideoPanelMixin<S extends SearchVideoPanel>
                           bgColor: Colors.transparent,
                           textColor: controller.selectedType.value == e
                               ? colorScheme.primary
-                              : colorScheme.outline,
+                              : colorScheme.onSurface,
                           onTap: (_) => controller
                             ..order = e == .totalrank ? '' : e.name
                             ..selectedType.value = e

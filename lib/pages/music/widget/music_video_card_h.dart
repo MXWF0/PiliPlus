@@ -1,7 +1,6 @@
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/image/image_save.dart';
-import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/marquee.dart';
 import 'package:PiliPlus/common/widgets/stat/stat.dart';
 import 'package:PiliPlus/http/search.dart';
@@ -9,6 +8,7 @@ import 'package:PiliPlus/models/common/badge_type.dart';
 import 'package:PiliPlus/models/common/stat_type.dart';
 import 'package:PiliPlus/models_new/music/bgm_recommend_list.dart';
 import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
+import 'package:PiliPlus/mx/player/video_cover_source.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -23,7 +23,12 @@ class MusicVideoCardH extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => VideoCoverSource(
+    identity: (videoItem, videoItem.cover),
+    builder: _buildCard,
+  );
+
+  Widget _buildCard(BuildContext context, VideoCoverAnchor cover) {
     void onLongPress() => imageSaveDialog(
       title: videoItem.title,
       cover: videoItem.cover,
@@ -42,13 +47,16 @@ class MusicVideoCardH extends StatelessWidget {
               dimension = res.dimension;
             }
           }
-          if (cid != null) {
+          if (cid != null &&
+              context.mounted &&
+              ModalRoute.of(context)!.isCurrent) {
             PageUtils.toVideoPage(
               bvid: videoItem.bvid,
               cid: cid,
               cover: videoItem.cover,
               title: videoItem.title,
               dimension: dimension,
+              coverTransition: cover.motion(context, dimension),
             );
           }
         },
@@ -71,7 +79,8 @@ class MusicVideoCardH extends StatelessWidget {
                     return Stack(
                       clipBehavior: Clip.none,
                       children: [
-                        NetworkImgLayer(
+                        cover.thumbnail(
+                          context,
                           src: videoItem.cover,
                           width: maxWidth,
                           height: maxHeight,

@@ -2,16 +2,16 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
 import 'package:PiliPlus/common/widgets/image/image_save.dart';
-import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/stat/stat.dart';
 import 'package:PiliPlus/grpc/bilibili/app/interfaces/v1.pb.dart' show Arc;
 import 'package:PiliPlus/http/user.dart';
 import 'package:PiliPlus/models/common/badge_type.dart';
 import 'package:PiliPlus/models/common/stat_type.dart';
+import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
+import 'package:PiliPlus/mx/player/video_cover_source.dart';
 import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/em.dart';
-import 'package:PiliPlus/utils/extension/dimension_ext.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -29,7 +29,12 @@ class SearchArchiveGrpc extends StatelessWidget {
   final Arc item;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => VideoCoverSource(
+    identity: (item, item.archive.pic),
+    builder: _buildCard,
+  );
+
+  Widget _buildCard(BuildContext context, VideoCoverAnchor cover) {
     final arc = item.archive;
     final bvid = IdUtils.av2bv(arc.aid.toInt());
     final regTitle = Em.regTitle(arc.title);
@@ -53,15 +58,29 @@ class SearchArchiveGrpc extends StatelessWidget {
                 return;
               }
               if (arc.hasRedirectUrl()) {
-                PageUtils.viewPgcFromUri(arc.redirectUrl);
+                PageUtils.pushPgcFromUri(
+                  arc.redirectUrl,
+                  canOpen: () =>
+                      context.mounted && ModalRoute.of(context)!.isCurrent,
+                  coverMotion: (dimension) => cover.motion(context, dimension),
+                );
                 return;
               }
+              final sourceSize = arc.dimension;
+              final dimension = arc.hasDimension()
+                  ? Dimension.fromJson({
+                      'width': sourceSize.width.toInt(),
+                      'height': sourceSize.height.toInt(),
+                      'rotate': sourceSize.rotate.toInt(),
+                    })
+                  : null;
               PageUtils.toVideoPage(
                 bvid: bvid,
                 cid: arc.firstCid.toInt(),
                 cover: arc.pic,
                 title: titleStr,
-                isVertical: arc.dimension.isVertical,
+                dimension: dimension,
+                coverTransition: cover.motion(context, dimension),
               );
             },
             child: Padding(
@@ -81,7 +100,8 @@ class SearchArchiveGrpc extends StatelessWidget {
                         return Stack(
                           clipBehavior: Clip.none,
                           children: [
-                            NetworkImgLayer(
+                            cover.thumbnail(
+                              context,
                               src: arc.pic,
                               width: maxWidth,
                               height: maxHeight,

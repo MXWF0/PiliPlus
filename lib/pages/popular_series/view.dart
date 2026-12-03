@@ -14,7 +14,6 @@ import 'package:PiliPlus/models/model_hot_video_item.dart';
 import 'package:PiliPlus/models_new/popular/popular_series_one/config.dart';
 import 'package:PiliPlus/pages/popular_series/controller.dart';
 import 'package:PiliPlus/utils/grid.dart';
-import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -66,23 +65,16 @@ class _PopularSeriesPageState extends State<PopularSeriesPage> with GridMixin {
             itemCount: response.length,
             itemBuilder: (context, index) {
               final item = response[index];
+              final config = _controller.config.value;
               return VideoCardH(
                 videoItem: item,
-                onTap: () {
-                  final config = _controller.config.value;
-                  PageUtils.toVideoPage(
-                    bvid: item.bvid,
-                    cid: item.cid!,
-                    dimension: item.dimension,
-                    extraArguments: {
-                      'sourceType': SourceType.playlist,
-                      'favTitle': '每周必看 ${config?.label ?? ''}',
-                      'mediaId': config?.mediaId,
-                      'desc': true,
-                      'oid': item.aid,
-                      'isContinuePlaying': index != 0,
-                    },
-                  );
+                extraArguments: {
+                  'sourceType': SourceType.playlist,
+                  'favTitle': '每周必看 ${config?.label ?? ''}',
+                  'mediaId': config?.mediaId,
+                  'desc': true,
+                  'oid': item.aid,
+                  'isContinuePlaying': index != 0,
                 },
               );
             },

@@ -19,6 +19,7 @@ class NetworkImgLayer extends StatelessWidget {
     this.quality = 1,
     this.borderRadius = Style.mdRadius,
     this.getPlaceHolder,
+    this.getPlaceHolderImage,
     this.fit = .cover,
     this.alignment = .center,
     this.cacheWidth,
@@ -34,6 +35,7 @@ class NetworkImgLayer extends StatelessWidget {
   final int quality;
   final BorderRadius borderRadius;
   final ValueGetter<Widget>? getPlaceHolder;
+  final ValueGetter<ImageProvider?>? getPlaceHolderImage;
   final BoxFit fit;
   final Alignment alignment;
   final bool? cacheWidth;
@@ -82,17 +84,7 @@ class NetworkImgLayer extends StatelessWidget {
           ? null
           : (context, provider) {
               onImageReady!(provider);
-              return Image(
-                image: provider,
-                width: width,
-                height: height,
-                fit: fit,
-                alignment: alignment,
-                gaplessPlayback: true,
-                filterQuality: FilterQuality.low,
-                colorBlendMode: reduce ? BlendMode.modulate : null,
-                color: reduce ? reduceLuxColor : null,
-              );
+              return _displayImage(provider);
             },
       gaplessPlayback: true,
       imageUrl: ImageUtils.thumbnailUrl(src, quality),
@@ -105,15 +97,31 @@ class NetworkImgLayer extends StatelessWidget {
       fadeOutDuration: fadeOutDuration,
       fadeInDuration: fadeInDuration,
       filterQuality: FilterQuality.low,
-      placeholder: (_, _) =>
-          getPlaceHolder?.call() ??
-          _placeholder(context, isEmote: isEmote, isAvatar: isAvatar),
+      placeholder: (_, _) {
+        final displayed = getPlaceHolderImage?.call();
+        return displayed != null
+            ? _displayImage(displayed)
+            : getPlaceHolder?.call() ??
+                  _placeholder(context, isEmote: isEmote, isAvatar: isAvatar);
+      },
       errorBuilder: (_, _, _) =>
           _placeholder(context, isEmote: isEmote, isAvatar: isAvatar),
       colorBlendMode: reduce ? BlendMode.modulate : null,
       color: reduce ? reduceLuxColor : null,
     );
   }
+
+  Widget _displayImage(ImageProvider provider) => Image(
+    image: provider,
+    width: width,
+    height: height,
+    fit: fit,
+    alignment: alignment,
+    gaplessPlayback: true,
+    filterQuality: FilterQuality.low,
+    colorBlendMode: reduce ? BlendMode.modulate : null,
+    color: reduce ? reduceLuxColor : null,
+  );
 
   Widget _placeholder(
     BuildContext context, {

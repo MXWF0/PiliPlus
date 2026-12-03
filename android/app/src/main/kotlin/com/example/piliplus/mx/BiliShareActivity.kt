@@ -5,15 +5,23 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.widget.Toast
 import com.example.piliplus.MainActivity
 import com.ryanheise.audioservice.AudioServicePlugin
 import io.flutter.plugin.common.MethodChannel
 
 class BiliShareActivity : Activity() {
+    private val handler = Handler(Looper.getMainLooper())
+    private var dialog: AlertDialog? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val link = if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+        val link = if (intent.action == Intent.ACTION_SEND &&
+            intent.type?.startsWith("text/plain", ignoreCase = true) == true
+        ) {
             findLink(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty())
         } else {
             null
@@ -23,7 +31,7 @@ class BiliShareActivity : Activity() {
             return
         }
         val actions = arrayOf("立即播放", "后台静默缓存", "加入稍后再看")
-        AlertDialog.Builder(this)
+        dialog = AlertDialog.Builder(this)
             .setTitle("用 PiliPlus 打开")
             .setItems(actions) { _, which ->
                 when (which) {
@@ -41,7 +49,7 @@ class BiliShareActivity : Activity() {
     }
 
     private fun enqueue(action: String, link: Uri) {
-        val progress = AlertDialog.Builder(this)
+        dialog = AlertDialog.Builder(this)
             .setMessage("正在提交")
             .setCancelable(false)
             .show()
@@ -49,19 +57,39 @@ class BiliShareActivity : Activity() {
         if (!engine.plugins.has(DownloadProgressChannel::class.java)) {
             engine.plugins.add(DownloadProgressChannel())
         }
-        MethodChannel(engine.dartExecutor.binaryMessenger, "com.example.piliplus/share")
-            .invokeMethod(action, link.toString(), object : MethodChannel.Result {
+        val channel = ShareHostChannel.install(engine)
+        val deadline = SystemClock.uptimeMillis() + 6_000L
+        fun submit() {
+            if (isFinishing || isDestroyed) return
+            channel.invokeMethod(action, link.toString(), object : MethodChannel.Result {
                 override fun success(result: Any?) = complete(result as? String ?: "任务已提交")
                 override fun error(code: String, message: String?, details: Any?) =
                     complete(message ?: "任务提交失败")
-                override fun notImplemented() = complete("应用尚未完成初始化，请重试")
+                override fun notImplemented() {
+                    if (isFinishing || isDestroyed) return
+                    if (SystemClock.uptimeMillis() + 200L <= deadline) {
+                        handler.postDelayed({ submit() }, 200L)
+                    } else {
+                        complete("应用尚未完成初始化，请重试")
+                    }
+                }
 
                 private fun complete(message: String) {
                     if (isFinishing || isDestroyed) return
-                    progress.dismiss()
+                    dialog?.dismiss()
+                    dialog = null
                     finishWithMessage(message)
                 }
             })
+        }
+        submit()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        dialog?.dismiss()
+        dialog = null
+        super.onDestroy()
     }
 
     private fun finishWithMessage(message: String) {
@@ -72,6 +100,7 @@ class BiliShareActivity : Activity() {
     private fun findLink(text: String): Uri? {
         for (match in urlPattern.findAll(text)) {
             val uri = Uri.parse(match.value.trimEnd(')', ']', '.', ',', '。', '，', '！', '）'))
+            if (uri.userInfo != null) continue
             val host = uri.host?.lowercase() ?: continue
             if (host == "bilibili.com" || host.endsWith(".bilibili.com") || host == "b23.tv") {
                 return uri
@@ -83,6 +112,6 @@ class BiliShareActivity : Activity() {
 
     companion object {
         private val urlPattern = Regex("""https?://[^\s<>"，。！「」]+""", RegexOption.IGNORE_CASE)
-        private val bvPattern = Regex("""\bBV[0-9a-zA-Z]{10}\b""")
+        private val bvPattern = Regex("""\bBV[0-9a-zA-Z]{10}\b""", RegexOption.IGNORE_CASE)
     }
 }

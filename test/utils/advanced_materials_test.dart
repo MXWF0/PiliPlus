@@ -188,117 +188,132 @@ void main() {
     expect(tester.layers.whereType<BackdropFilterLayer>(), isEmpty);
   });
 
-  testWidgets(
-    'list passes under the toolbar without moving its filter target',
-    (
-      tester,
-    ) async {
-      await tester.runAsync(
-        () => GStorage.setting.put(SettingBoxKey.advancedMaterials, true),
-      );
-      final scroll = ScrollController();
-      addTearDown(scroll.dispose);
-      var filterTaps = 0;
-      var toolbarTaps = 0;
-      Widget app() => MaterialApp(
-        theme: testTheme(Brightness.dark),
-        home: Scaffold(
-          body: DefaultTabController(
-            length: 1,
-            child: Builder(
-              builder: (context) => ScrollUnderToolbar(
-                extent: 96,
-                controller: DefaultTabController.of(context),
-                underlaps: const {0},
-                leadingSpaces: const {},
-                toolbar: Align(
-                  alignment: Alignment.topCenter,
-                  child: TextButton(
-                    onPressed: () => toolbarTaps++,
-                    child: const Text('顶栏'),
+  for (final readableBackdrop in [false, true]) {
+    testWidgets(
+      'list passes under the toolbar without moving its filter target '
+      '(readable backdrop: $readableBackdrop)',
+      (
+        tester,
+      ) async {
+        await tester.runAsync(
+          () => GStorage.setting.put(SettingBoxKey.advancedMaterials, true),
+        );
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+        var filterTaps = 0;
+        var toolbarTaps = 0;
+        Widget app() => MaterialApp(
+          theme: testTheme(Brightness.dark),
+          home: Scaffold(
+            body: DefaultTabController(
+              length: 1,
+              child: Builder(
+                builder: (context) => ScrollUnderToolbar(
+                  readableBackdrop: readableBackdrop,
+                  extent: 96,
+                  controller: DefaultTabController.of(context),
+                  underlaps: const {0},
+                  leadingSpaces: const {},
+                  toolbar: Align(
+                    alignment: Alignment.topCenter,
+                    child: TextButton(
+                      onPressed: () => toolbarTaps++,
+                      child: const Text('顶栏'),
+                    ),
                   ),
-                ),
-                pages: [
-                  CustomScrollView(
-                    controller: scroll,
-                    slivers: [
-                      SliverFloatingHeaderWidget(
-                        glassOnOverlap: true,
-                        backgroundColor: Colors.black,
-                        child: SizedBox(
-                          height: 44,
-                          child: TextButton(
-                            onPressed: () => filterTaps++,
-                            child: const Text('筛选'),
+                  pages: [
+                    CustomScrollView(
+                      controller: scroll,
+                      slivers: [
+                        SliverFloatingHeaderWidget(
+                          glassOnOverlap: true,
+                          backgroundColor: Colors.black,
+                          child: SizedBox(
+                            height: 44,
+                            child: TextButton(
+                              onPressed: () => filterTaps++,
+                              child: const Text('筛选'),
+                            ),
                           ),
                         ),
-                      ),
-                      SliverFixedExtentList.builder(
-                        itemExtent: 70,
-                        itemCount: 40,
-                        itemBuilder: (_, i) => Text('结果 $i'),
-                      ),
-                    ],
-                  ),
-                ],
+                        SliverFixedExtentList.builder(
+                          itemExtent: 70,
+                          itemCount: 40,
+                          itemBuilder: (_, i) => Text('结果 $i'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-      );
+        );
 
-      await tester.pumpWidget(app());
-      final maxExtent = scroll.position.maxScrollExtent;
-      expect(tester.getTopLeft(find.text('结果 0')).dy, 140);
-      expect(find.byType(BackdropFilter), findsNothing);
+        await tester.pumpWidget(app());
+        final maxExtent = scroll.position.maxScrollExtent;
+        expect(tester.getTopLeft(find.text('结果 0')).dy, 140);
+        expect(find.byType(BackdropFilter), findsNothing);
 
-      scroll.jumpTo(20);
-      await tester.pumpAndSettle();
-      expect(find.byType(BackdropFilter), findsNothing);
-      scroll.jumpTo(300);
-      await tester.pumpAndSettle();
-      expect(
-        find.byType(BackdropFilter),
-        findsNWidgets(AdvancedMaterials.progressiveBlurBandCount),
-      );
-      final drag =
-          scroll.position.drag(
-            DragStartDetails(globalPosition: const Offset(200, 300)),
-            () {},
-          )..update(
-            DragUpdateDetails(
-              globalPosition: const Offset(200, 420),
-              delta: const Offset(0, 120),
-              primaryDelta: 120,
-            ),
-          );
-      await tester.pump();
-      expect(
-        find.byType(BackdropFilter),
-        findsNWidgets(AdvancedMaterials.progressiveBlurBandCount),
-      );
-      drag.end(DragEndDetails(primaryVelocity: 0));
-      await tester.pumpAndSettle();
-      expect(
-        find.byType(BackdropFilter),
-        findsNWidgets(AdvancedMaterials.progressiveBlurBandCount),
-      );
-      expect(tester.getTopLeft(find.text('筛选')).dy, greaterThan(96));
-      await tester.tap(find.text('筛选'));
-      await tester.tap(find.text('顶栏'));
-      expect((filterTaps, toolbarTaps), (1, 1));
+        scroll.jumpTo(20);
+        await tester.pumpAndSettle();
+        expect(find.byType(BackdropFilter), findsNothing);
+        scroll.jumpTo(300);
+        await tester.pumpAndSettle();
+        final blurCount = readableBackdrop
+            ? 1
+            : AdvancedMaterials.progressiveBlurBandCount;
+        expect(
+          find.byType(BackdropFilter),
+          findsNWidgets(blurCount),
+        );
+        final detachedHeight = tester
+            .getSize(find.byType(BackdropFilter).first)
+            .height;
+        final drag =
+            scroll.position.drag(
+              DragStartDetails(globalPosition: const Offset(200, 300)),
+              () {},
+            )..update(
+              DragUpdateDetails(
+                globalPosition: const Offset(200, 420),
+                delta: const Offset(0, 120),
+                primaryDelta: 120,
+              ),
+            );
+        await tester.pump();
+        expect(
+          find.byType(BackdropFilter),
+          findsNWidgets(blurCount),
+        );
+        drag.end(DragEndDetails(primaryVelocity: 0));
+        await tester.pumpAndSettle();
+        expect(
+          find.byType(BackdropFilter),
+          findsNWidgets(blurCount),
+        );
+        if (readableBackdrop) {
+          expect(detachedHeight, 124);
+          expect(tester.getSize(find.byType(BackdropFilter)).height, 96);
+          expect(tester.layers.whereType<BackdropFilterLayer>(), hasLength(2));
+        }
+        expect(tester.getTopLeft(find.text('筛选')).dy, greaterThan(96));
+        await tester.tap(find.text('筛选'));
+        await tester.tap(find.text('顶栏'));
+        expect((filterTaps, toolbarTaps), (1, 1));
 
-      scroll.jumpTo(0);
-      await tester.pumpAndSettle();
-      expect(find.byType(BackdropFilter), findsNothing);
-      await tester.runAsync(
-        () => GStorage.setting.put(SettingBoxKey.advancedMaterials, false),
-      );
-      await tester.pumpWidget(app());
-      expect(tester.getTopLeft(find.text('结果 0')).dy, 140);
-      expect(scroll.position.maxScrollExtent, maxExtent);
-    },
-  );
+        scroll.jumpTo(0);
+        await tester.pumpAndSettle();
+        expect(find.byType(BackdropFilter), findsNothing);
+        await tester.runAsync(
+          () => GStorage.setting.put(SettingBoxKey.advancedMaterials, false),
+        );
+        await tester.pumpWidget(app());
+        expect(tester.getTopLeft(find.text('结果 0')).dy, 140);
+        expect(scroll.position.maxScrollExtent, maxExtent);
+      },
+    );
+  }
 
   testWidgets(
     'home channels retain one blur layer while tint follows and reverses the slide',
@@ -307,6 +322,7 @@ void main() {
         () => GStorage.setting.putAll({
           SettingBoxKey.advancedMaterials: true,
           'materialQuality': 2, // Power-saving preset from an earlier APK.
+          'materialPerformance': 2,
         }),
       );
       final tabs = TabController(length: 3, vsync: tester);
@@ -400,6 +416,7 @@ void main() {
         () => GStorage.setting.putAll({
           SettingBoxKey.advancedMaterials: true,
           'materialQuality': 2,
+          'materialPerformance': 2,
         }),
       );
       late BuildContext host;
