@@ -15,7 +15,8 @@ import 'package:PiliPlus/utils/linux_cookie_manager.dart';
 import 'package:PiliPlus/utils/login_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kDebugMode;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -345,7 +346,7 @@ document.addEventListener('click', function(e) {
 
   @override
   Widget build(BuildContext context) {
-    if (Platform.isLinux) {
+    if (defaultTargetPlatform == TargetPlatform.linux) {
       return _buildLinuxView(context);
     }
     return Scaffold(
@@ -526,7 +527,10 @@ document.styleSheets[0].insertRule('#app__display-area > div.control-panel {disp
                     return .ALLOW;
                   }
                   if (_inApp &&
-                      await PiliScheme.openVideoLink(uri.toString(), off: _off)) {
+                      await PiliScheme.openVideoLink(
+                        uri.toString(),
+                        off: _off,
+                      )) {
                     _progress.value = 1;
                     return .CANCEL;
                   }

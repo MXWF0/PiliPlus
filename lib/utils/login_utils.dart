@@ -14,6 +14,8 @@ import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:collection/collection.dart';
 import 'package:crypto/crypto.dart' show Digest;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart' as web;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -23,7 +25,7 @@ abstract final class LoginUtils {
   static int _mainSessionRequest = 0;
 
   static Future<void> setWebCookie([Account? account]) async {
-    if (Platform.isLinux) return;
+    if (defaultTargetPlatform == TargetPlatform.linux) return;
     final cookies = (account ?? Accounts.main).cookieJar.toList();
     final previous = _webCookieTurn;
     final released = Completer<void>();
