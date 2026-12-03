@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 enum WatchKind { video, series, course, live }
 
 enum WatchPeriod {
@@ -10,8 +12,10 @@ enum WatchPeriod {
   final int days;
 }
 
-DateTime watchDay(DateTime time, [int offset = 0]) =>
-    DateTime(time.year, time.month, time.day + offset);
+DateTime watchDay(DateTime time, [int offset = 0]) {
+  final local = time.toLocal();
+  return DateTime(local.year, local.month, local.day + offset);
+}
 
 String watchDuration(int milliseconds) {
   final seconds = milliseconds ~/ 1000;
@@ -248,13 +252,15 @@ class WatchSummary {
   late final List<WatchRank> zones, creators;
   int totalMs = 0;
 
-  int get dayCount =>
-      DateTime.utc(today.year, today.month, today.day)
-          .difference(
-            DateTime.utc(firstDay.year, firstDay.month, firstDay.day),
-          )
-          .inDays +
-      1;
+  int get dayCount => math.max(
+    1,
+    DateTime.utc(today.year, today.month, today.day)
+            .difference(
+              DateTime.utc(firstDay.year, firstDay.month, firstDay.day),
+            )
+            .inDays +
+        1,
+  );
 
   int get dailyMs => totalMs ~/ dayCount;
 

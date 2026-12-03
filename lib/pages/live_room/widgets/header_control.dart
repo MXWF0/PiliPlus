@@ -5,6 +5,8 @@ import 'package:PiliPlus/common/widgets/advanced_materials.dart';
 import 'package:PiliPlus/common/widgets/draggable_sheet/dyn.dart';
 import 'package:PiliPlus/common/widgets/marquee.dart';
 import 'package:PiliPlus/mx/design/weeko_style.dart';
+import 'package:PiliPlus/mx/media/live_clip.dart';
+import 'package:PiliPlus/mx/media/live_fragments.dart';
 import 'package:PiliPlus/mx/dlna/dlna_remote_controller.dart';
 import 'package:PiliPlus/pages/live_room/controller.dart';
 import 'package:PiliPlus/pages/setting/models/play_settings.dart'
@@ -132,6 +134,21 @@ class _LiveHeaderControlState extends State<LiveHeaderControl>
             ),
           child,
           ...?timeBatteryWidgets,
+          if (Platform.isAndroid)
+            Obx(
+              () => liveController.onlyPlayAudio.value
+                  ? const SizedBox.shrink()
+                  : LiveClipButton(
+                      isPlaying: () =>
+                          plPlayerController
+                              .videoPlayerController
+                              ?.state
+                              .playing ==
+                          true,
+                      source: () =>
+                          LiveFragmentRecording.source(liveController.stream),
+                    ),
+            ),
           const SizedBox(width: 10),
           if (PlatformUtils.isDesktop && !plPlayerController.isDesktopPip)
             Obx(() {

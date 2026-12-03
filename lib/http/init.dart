@@ -20,7 +20,8 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:dio_http2_adapter/dio_http2_adapter.dart';
-import 'package:flutter/foundation.dart' show kDebugMode, listEquals;
+import 'package:flutter/foundation.dart'
+    show debugPrint, kDebugMode, listEquals;
 
 class Request {
   static final gzip = ZLibDecoder(gzip: true);
@@ -150,43 +151,47 @@ class Request {
   }
 
   static (IOHttpClientAdapter, ConnectionManager?) _createPool() {
-    final bool enableSystemProxy;
-    late final String systemProxyHost;
-    late final int? systemProxyPort;
-    if (Pref.enableSystemProxy) {
-      systemProxyHost = Pref.systemProxyHost;
-      systemProxyPort = int.tryParse(Pref.systemProxyPort);
-      enableSystemProxy = systemProxyPort != null && systemProxyHost.isNotEmpty;
-    } else {
-      enableSystemProxy = false;
+    final host = Pref.systemProxyHost.trim();
+    final port = int.tryParse(Pref.systemProxyPort.trim());
+    Uri? proxy;
+    if (Pref.enableSystemProxy &&
+        host.isNotEmpty &&
+        port != null &&
+        port >= 1 &&
+        port <= 65535) {
+      try {
+        proxy = Uri(scheme: 'http', host: host, port: port);
+      } on FormatException {
+        debugPrint('Ignoring invalid proxy host');
+      }
     }
+    final allowBadCertificate = Pref.badCertificateCallback;
 
     final http11Adapter = IOHttpClientAdapter(
-      createHttpClient: enableSystemProxy
-          ? () => HttpClient()
-              ..idleTimeout = const Duration(seconds: 15)
-              ..autoUncompress = false
-              ..findProxy = ((_) => 'PROXY $systemProxyHost:$systemProxyPort')
-              ..badCertificateCallback = (cert, host, port) => true
-          : () => HttpClient()
-              ..idleTimeout = const Duration(seconds: 15)
-              ..autoUncompress = false, // Http2Adapter没有自动解压, 统一行为
+      createHttpClient: () {
+        final client = HttpClient()
+          ..idleTimeout = const Duration(seconds: 15)
+          ..autoUncompress = false;
+        if (proxy case final address?) {
+          final authority = address.hasPort
+              ? address.authority
+              : '${address.authority}:80';
+          client.findProxy = (_) => 'PROXY $authority';
+        }
+        if (allowBadCertificate) {
+          client.badCertificateCallback = (_, _, _) => true;
+        }
+        return client;
+      },
     );
 
     final connectionManager = Pref.enableHttp2
         ? ConnectionManager(
             idleTimeout: const Duration(seconds: 15),
-            onClientCreate: enableSystemProxy
-                ? (_, config) => config
-                    ..proxy = Uri(
-                      scheme: 'http',
-                      host: systemProxyHost,
-                      port: systemProxyPort,
-                    )
-                    ..onBadCertificate = (_) => true
-                : Pref.badCertificateCallback
-                ? (_, config) => config.onBadCertificate = (_) => true
-                : null,
+            onClientCreate: (_, config) {
+              config.proxy = proxy;
+              if (allowBadCertificate) config.onBadCertificate = (_) => true;
+            },
           )
         : null;
     return (http11Adapter, connectionManager);
@@ -209,7 +214,12 @@ class Request {
     } else {
       dio.options.headers.remove('connection');
     }
-    old.close(force: force);
+    _http11Dio?.options.headers = {...dio.options.headers};
+    try {
+      old.close(force: force);
+    } finally {
+      if (old is Http2Adapter) old.fallbackAdapter.close(force: force);
+    }
   }
 
   /*

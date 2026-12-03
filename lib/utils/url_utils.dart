@@ -13,10 +13,11 @@ abstract final class UrlUtils {
     String? redirectUrl;
     try {
       final response = await Request.dio.head(
-        url.endsWith('/') ? url : '$url/',
+        url,
         options: Options(
           followRedirects: false,
-          validateStatus: (status) => 200 <= status! && status < 400,
+          validateStatus: (status) =>
+              status != null && 200 <= status && status < 400,
           extra: {'account': AnonymousAccount()},
         ),
       );
@@ -25,7 +26,9 @@ abstract final class UrlUtils {
       if (redirectUrl != null && !redirectUrl.startsWith('http')) {
         redirectUrl = Uri.parse(url).resolve(redirectUrl).toString();
       }
-    } catch (_) {}
+    } on DioException catch (error) {
+      debugPrint('Resolve link redirect: $error');
+    }
     return redirectUrl;
   }
 

@@ -13,7 +13,7 @@ import 'package:material_ui/material_ui.dart';
 /// 连续渐进模糊栈：
 /// - Impeller 支持下采用单 Pass 自定义 `.frag` 片元着色器实现真·可变半径模糊（Variable Blur），
 ///   模糊半径从底边 `0` 按平滑缓动曲线连续递增至顶部最大值；
-/// - 非 Impeller（如 Skia）或着色器尚在预热首帧时，自动降级为 4 层 `dstIn` 软羽化高斯金字塔兜底。
+/// - 非 Impeller 或着色器预热时，使用带独立羽化遮罩的高斯模糊层。
 class MxContinuousBlurStack extends StatelessWidget {
   const MxContinuousBlurStack({
     super.key,
@@ -31,6 +31,11 @@ class MxContinuousBlurStack extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = progress.clamp(0.0, 1.0);
+    final maxRadiusLogical = AdvancedMaterials.resolveVariableBlurRadius(
+      p,
+      blurRadius: blurRadius,
+    );
+    if (maxRadiusLogical <= 0) return overlay;
     final maskOpacity = Curves.easeOut.transform(p);
     AdvancedMaterials.ensureVariableBlurShaderLoaded();
 
@@ -38,10 +43,6 @@ class MxContinuousBlurStack extends StatelessWidget {
       valueListenable: AdvancedMaterials.variableBlurProgram,
       builder: (context, program, _) {
         if (AdvancedMaterials.isVariableBlurSupported && program != null) {
-          final maxRadiusLogical = AdvancedMaterials.resolveVariableBlurRadius(
-            p,
-            blurRadius: blurRadius,
-          );
           return ClipRect(
             child: _MxVariableBlurFilter(
               program: program,
@@ -79,14 +80,13 @@ class MxContinuousBlurStack extends StatelessWidget {
                               AdvancedMaterials.progressiveBlurHeightRatios[i],
                     child: ClipRect(
                       child: BackdropFilter(
-                        blendMode: BlendMode.srcOver,
                         filter: AdvancedMaterials.progressiveBlurAt(
                           p,
                           i,
                           blurRadius: blurRadius,
                         ),
                         child: CustomPaint(
-                          painter: _ProgressiveBlurFeatherPainter(
+                          painter: _ProgressiveBlurFeather(
                             fullStop: featherExtent > 0
                                 ? (1 - featherExtent / height).clamp(0.0, 1.0)
                                 : AdvancedMaterials
@@ -258,8 +258,8 @@ class _RenderMxVariableBlurFilter extends RenderProxyBox {
   }
 }
 
-class _ProgressiveBlurFeatherPainter extends CustomPainter {
-  const _ProgressiveBlurFeatherPainter({
+class _ProgressiveBlurFeather extends CustomPainter {
+  const _ProgressiveBlurFeather({
     required this.fullStop,
     required this.opacity,
   });
@@ -271,7 +271,6 @@ class _ProgressiveBlurFeatherPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
     if (rect.isEmpty) return;
-
     const fadeSamples = 6;
     final stops = <double>[0.0, fullStop];
     final colors = <Color>[
@@ -288,19 +287,25 @@ class _ProgressiveBlurFeatherPainter extends CustomPainter {
       colors.add(Colors.white.withValues(alpha: alpha));
     }
 
-    final paint = Paint()
-      ..blendMode = BlendMode.dstIn
-      ..shader = ui.Gradient.linear(
-        rect.topCenter,
-        rect.bottomCenter,
-        colors,
-        stops,
-      );
-    canvas.drawRect(rect, paint);
+    // Sample the backdrop first. Apply the separately drawn mask only when
+    // restoring it into the filter's offscreen layer, before srcOver.
+    canvas
+      ..saveLayer(rect, Paint()..blendMode = BlendMode.dstIn)
+      ..drawRect(
+        rect,
+        Paint()
+          ..shader = ui.Gradient.linear(
+            rect.topCenter,
+            rect.bottomCenter,
+            colors,
+            stops,
+          ),
+      )
+      ..restore();
   }
 
   @override
-  bool shouldRepaint(_ProgressiveBlurFeatherPainter oldDelegate) =>
+  bool shouldRepaint(_ProgressiveBlurFeather oldDelegate) =>
       oldDelegate.fullStop != fullStop || oldDelegate.opacity != opacity;
 }
 
@@ -308,16 +313,12 @@ class MxProgressiveBlurBackdrop extends StatelessWidget {
   const MxProgressiveBlurBackdrop({
     super.key,
     required this.progressListenable,
-    this.featherOverflow = 28,
     this.forceVisible = false,
-    this.seamTopWithSurface = false,
     this.hasWallpaper = false,
   });
 
   final ValueListenable<double> progressListenable;
-  final double featherOverflow;
   final bool forceVisible;
-  final bool seamTopWithSurface;
   final bool hasWallpaper;
 
   static const List<double> _baseStops = [

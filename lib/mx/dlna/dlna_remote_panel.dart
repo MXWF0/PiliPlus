@@ -49,10 +49,13 @@ class DlnaRemotePanel extends StatelessWidget {
                 min: 0,
                 max: remote.duration.inSeconds.toDouble(),
                 allowManualInput: false,
-                onChanged: (value) =>
-                    remote.previewSeek(Duration(seconds: value.round())),
-                onChangeEnd: (value) =>
-                    remote.seek(Duration(seconds: value.round())),
+                onChanged: !remote.busy
+                    ? (value) =>
+                          remote.previewSeek(Duration(seconds: value.round()))
+                    : null,
+                onChangeEnd: !remote.busy
+                    ? (value) => remote.seek(Duration(seconds: value.round()))
+                    : null,
               ),
             Padding(
               padding: const EdgeInsets.all(8),
@@ -105,12 +108,19 @@ class DlnaRemotePanel extends StatelessWidget {
                 max: 100,
                 divisions: 100,
                 inputSuffix: '%',
-                onChanged: (value) => remote.previewVolume(value.round()),
-                onChangeEnd: (value) => remote.setVolume(value.round()),
-                onReset: () => remote.setVolume(remote.initialVolume!),
+                onChanged: !remote.busy
+                    ? (value) => remote.previewVolume(value.round())
+                    : null,
+                onChangeEnd: !remote.busy
+                    ? (value) => remote.setVolume(value.round())
+                    : null,
+                onReset: !remote.busy
+                    ? () => remote.setVolume(remote.initialVolume!)
+                    : null,
                 resetTooltip: '恢复连接时的电视音量',
               ),
-            if (remote.request.episodes.length > 1)
+            if (remote.request.resolve != null &&
+                remote.request.episodes.length > 1)
               _options(
                 context,
                 '选集',
@@ -118,7 +128,8 @@ class DlnaRemotePanel extends StatelessWidget {
                 remote.episode,
                 (id) => remote.changeSource(episode: id),
               ),
-            if (remote.request.qualities.length > 1)
+            if (remote.request.resolve != null &&
+                remote.request.qualities.length > 1)
               _options(
                 context,
                 '清晰度',

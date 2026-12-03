@@ -58,6 +58,7 @@ class MainWallpaper {
     }
 
     await _file.parent.create(recursive: true);
+    await _removePendingFiles();
     final pending = File('${_file.path}.${const Uuid().v4()}.tmp');
     try {
       await pending.writeAsBytes(
@@ -73,6 +74,8 @@ class MainWallpaper {
         await pending.delete();
       } on PathNotFoundException {
         // The file has already been renamed into place.
+      } on FileSystemException catch (error) {
+        debugPrint('Wallpaper temporary file cleanup: ${error.message}');
       }
     }
     await FileImage(_file).evict();
@@ -80,6 +83,7 @@ class MainWallpaper {
   });
 
   Future<void> remove() => _writes.synchronized(() async {
+    await _removePendingFiles();
     try {
       await _file.delete();
     } on PathNotFoundException {
@@ -88,12 +92,42 @@ class MainWallpaper {
     await FileImage(_file).evict();
     selected.value = null;
   });
+
+  Future<void> _removePendingFiles() async {
+    try {
+      if (!_file.parent.existsSync()) return;
+      final prefix = '${path.basename(_file.path)}.';
+      await for (final entry in _file.parent.list(followLinks: false)) {
+        final name = path.basename(entry.path);
+        if (entry is File && name.startsWith(prefix) && name.endsWith('.tmp')) {
+          try {
+            await entry.delete();
+          } on PathNotFoundException {
+            // Ignored: temporary file already removed.
+          } on FileSystemException catch (error) {
+            debugPrint('Wallpaper temporary file cleanup: ${error.message}');
+          }
+        }
+      }
+    } on PathNotFoundException {
+      // Ignored: parent directory disappeared.
+    } on FileSystemException catch (error) {
+      debugPrint('Wallpaper temporary directory listing: ${error.message}');
+    }
+  }
 }
 
 class MainWallpaperImage extends StatelessWidget {
-  const MainWallpaperImage({super.key, required this.file});
+  const MainWallpaperImage({
+    super.key,
+    required this.file,
+    this.cacheWidth,
+    this.cacheHeight,
+  });
 
   final File file;
+  final int? cacheWidth;
+  final int? cacheHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -101,8 +135,17 @@ class MainWallpaperImage extends StatelessWidget {
     final wash = AdvancedMaterials.isEnabled(context)
         ? AdvancedMaterials.tint(colors)
         : colors.surface;
-    final image = Image.file(
-      file,
+    final ImageProvider<Object> provider =
+        cacheWidth == null && cacheHeight == null
+        ? FileImage(file)
+        : ResizeImage(
+            _WallpaperPreviewImage(file),
+            width: cacheWidth,
+            height: cacheHeight,
+            policy: ResizeImagePolicy.fit,
+          );
+    final image = Image(
+      image: provider,
       key: ObjectKey(file),
       fit: .cover,
       excludeFromSemantics: true,
@@ -116,4 +159,16 @@ class MainWallpaperImage extends StatelessWidget {
       child: image,
     );
   }
+}
+
+// Each replacement publishes a new File instance at the same path.
+class _WallpaperPreviewImage extends FileImage {
+  const _WallpaperPreviewImage(super.file);
+
+  @override
+  bool operator ==(Object other) =>
+      other is _WallpaperPreviewImage && identical(file, other.file);
+
+  @override
+  int get hashCode => identityHashCode(file);
 }

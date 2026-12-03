@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:collection';
 import 'dart:io' show File;
 
@@ -6,6 +7,7 @@ import 'package:PiliPlus/grpc/dm.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/mx/config/config_bus.dart';
 import 'package:PiliPlus/mx/player/danmaku_smart_filter.dart';
+import 'package:PiliPlus/mx/player/danmaku_variant_rules.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
 import 'package:PiliPlus/utils/accounts.dart';
@@ -13,6 +15,7 @@ import 'package:PiliPlus/utils/danmaku_utils.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/utils.dart';
+import 'package:flutter/foundation.dart' show compute, setEquals;
 import 'package:path/path.dart' as path;
 
 class PlDanmakuController {
@@ -23,6 +26,7 @@ class PlDanmakuController {
     this._onFilterChanged,
   ) {
     _settings = _preferences;
+    _variants = Pref.danmakuVariantRules.toSet();
     MxConfigBus.instance.revision(.player).addListener(_updateFilters);
   }
 
@@ -33,6 +37,7 @@ class PlDanmakuController {
   bool _disposed = false;
 
   late DanmakuFilterSettings _settings;
+  late Set<String> _variants;
   DanmakuFilterSettings get _preferences => (
     merge: Pref.mergeDanmaku,
     smart: Pref.danmakuSmartFold,
@@ -41,8 +46,11 @@ class PlDanmakuController {
 
   late final _isLogin = Accounts.main.isLogin;
 
-  final Map<int, List<DanmakuElem>> _dmSegMap = HashMap();
+  Map<int, List<DanmakuElem>> _dmSegMap = HashMap();
   final Map<int, List<DanmakuElem>> _sourceSegments = {};
+  final Map<int, List<DanmakuElem>> _eligibleSegments = {};
+  bool _smartDirty = false;
+  bool _smartWorking = false;
   // 已请求的段落标记
   late final Set<int> _requestedSeg = HashSet();
 
@@ -51,6 +59,7 @@ class PlDanmakuController {
     MxConfigBus.instance.revision(.player).removeListener(_updateFilters);
     _dmSegMap.clear();
     _sourceSegments.clear();
+    _eligibleSegments.clear();
     _requestedSeg.clear();
   }
 
@@ -87,42 +96,80 @@ class PlDanmakuController {
     }
     _sourceSegments[index] = elems;
     if (_settings.smart) {
-      _rebuildFilter();
+      _eligibleSegments[index] = _eligible(elems);
+      _queueSmartIndex();
     } else {
-      _indexElements(elems, smart: false);
+      _indexElements(_eligible(elems));
     }
   }
 
   void _updateFilters() {
     final next = _preferences;
-    if (next == _settings) return;
+    final variants = Pref.danmakuVariantRules.toSet();
+    if (next == _settings && setEquals(variants, _variants)) return;
     _settings = next;
+    _variants = variants;
     _rebuildFilter();
     _onFilterChanged();
   }
 
   void _rebuildFilter() {
     _dmSegMap.clear();
+    _eligibleSegments.clear();
     if (_settings.smart) {
-      _indexElements(
-        _sourceSegments.values.expand((segment) => segment),
-        smart: true,
-      );
+      for (final entry in _sourceSegments.entries) {
+        _eligibleSegments[entry.key] = _eligible(entry.value);
+      }
+      _queueSmartIndex();
     } else {
       for (final segment in _sourceSegments.values) {
-        _indexElements(segment, smart: false);
+        _indexElements(_eligible(segment));
       }
     }
   }
 
-  void _indexElements(Iterable<DanmakuElem> elems, {required bool smart}) {
+  List<DanmakuElem> _eligible(List<DanmakuElem> elems) {
     final filters = _plPlayerController.filters;
-    final eligible = filters.count == 0
+    return filters.count == 0 && _variants.isEmpty
         ? elems
-        : elems.where((e) => e.isSelf || !filters.remove(e));
-    final folded = smart || _settings.merge
-        ? DanmakuSmartFilter.fold(eligible, smart: smart)
-        : eligible;
+        : elems
+              .where(
+                (e) =>
+                    e.isSelf ||
+                    (!filters.remove(e) &&
+                        !DanmakuVariantRules.matches(e.content, _variants)),
+              )
+              .toList();
+  }
+
+  void _queueSmartIndex() {
+    _smartDirty = true;
+    if (!_smartWorking) unawaited(_buildSmartIndex());
+  }
+
+  Future<void> _buildSmartIndex() async {
+    _smartWorking = true;
+    try {
+      while (!_disposed && _settings.smart && _smartDirty) {
+        _smartDirty = false;
+        final settings = _settings;
+        final index = await compute(
+          DanmakuSmartFilter.indexSmart,
+          (_eligibleSegments.values.toList(), settings.featured),
+        );
+        if (!_disposed && _settings == settings) _dmSegMap = index;
+      }
+    } catch (error, stack) {
+      Utils.reportError(error, stack);
+    } finally {
+      _smartWorking = false;
+    }
+  }
+
+  void _indexElements(List<DanmakuElem> elems) {
+    final folded = _settings.merge
+        ? DanmakuSmartFilter.fold(elems, smart: false)
+        : elems;
     for (final element in folded) {
       if (_settings.featured && !DanmakuSmartFilter.isFeatured(element)) {
         continue;

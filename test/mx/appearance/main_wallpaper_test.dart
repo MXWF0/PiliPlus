@@ -115,6 +115,38 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets(
+    'thumbnail bounds preserve its ratio and a new file invalidates its key',
+    (tester) async {
+      final path = '${settingsDirectory.path}/preview.png';
+      Future<ResizeImage> show(File file) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: MainWallpaperImage(
+              file: file,
+              cacheWidth: 240,
+              cacheHeight: 135,
+            ),
+          ),
+        );
+        return tester.widget<Image>(find.byType(Image)).image as ResizeImage;
+      }
+
+      final file = File(path);
+      final first = await show(file);
+      expect(
+        (first.width, first.height, first.policy),
+        (240, 135, ResizeImagePolicy.fit),
+      );
+      expect((await show(file)).imageProvider, first.imageProvider);
+      expect(
+        (await show(File(path))).imageProvider,
+        isNot(first.imageProvider),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   test(
     'serializes replace and remove with a missing parent directory',
     () async {
@@ -173,12 +205,19 @@ void main() {
     expect(wallpaper.selected.value, same(first));
     expect(await first.readAsBytes(), firstBytes);
 
+    final pending = File('${first.path}.interrupted.tmp');
+    final unrelated = File('${directory.path}/outside.tmp');
+    await pending.writeAsString('partial wallpaper');
+    await unrelated.writeAsString('keep');
     await wallpaper.replace(
       await _imageBytes(800, 2400, const ui.Color(0xff148068)),
     );
     final next = wallpaper.selected.value!;
     expect(next, isNot(same(first)));
     expect(await next.readAsBytes(), isNot(firstBytes));
+    expect(pending.existsSync(), isFalse);
+    expect(await unrelated.readAsString(), 'keep');
+    await unrelated.delete();
     expect(await directory.list().length, 1);
 
     await wallpaper.remove();

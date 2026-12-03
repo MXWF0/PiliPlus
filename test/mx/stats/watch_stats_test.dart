@@ -34,6 +34,16 @@ const _live = WatchMedia(
   zone: '直播',
 );
 
+class _CountingStore extends WatchStatsStore {
+  int summaries = 0;
+
+  @override
+  Future<WatchSummary> summary(WatchPeriod period) async {
+    summaries++;
+    return WatchSummary(today: DateTime(2026, 12, 2), days: [], records: []);
+  }
+}
+
 void main() {
   final today = DateTime(2026, 11, 29, 21);
   late Directory temporary;
@@ -67,6 +77,58 @@ void main() {
         position: const Duration(minutes: 3),
         permitted: () => true,
       );
+
+  test(
+    'clock rollback excludes future dates and always supplies one chart day',
+    () async {
+      final later = today.add(const Duration(days: 2));
+      await record(_featured, later.toUtc(), 60);
+      final summary = await store.summary(.all);
+      expect(summary.days, isEmpty);
+      expect(summary.records, isEmpty);
+      expect(summary.dayCount, 1);
+      expect(summary.dailyMs, 0);
+      expect(watchDay(later.toUtc()), watchDay(later));
+      expect(
+        WatchSummary(
+          today: today,
+          start: later,
+          days: [],
+          records: [],
+        ).dayCount,
+        1,
+      );
+    },
+  );
+
+  testWidgets('covered stats coalesce revisions until the page is current', (
+    tester,
+  ) async {
+    final store = _CountingStore();
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        home: WatchStatsPage(store: store),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(store.summaries, 1);
+    unawaited(
+      navigator.currentState!.push<void>(
+        MaterialPageRoute(builder: (_) => const Scaffold(body: Text('cover'))),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 4; i++) {
+      store.revision.value++;
+      await tester.pump();
+    }
+    expect(store.summaries, 1);
+    navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(store.summaries, 2);
+  });
 
   test(
     'cumulates playback over 15 second checkpoints and flushes on pause',

@@ -120,11 +120,16 @@ void main() {
                     width: 360,
                     height: 380,
                     child: VideoCardV(
+                      isHomeFeed: true,
                       coverMotion: true,
                       videoItem: _item(uri: item.uri),
                     ),
                   ),
                 ),
+              ),
+              GetPage(
+                name: '/member',
+                page: () => Scaffold(body: Text('UP ${Get.parameters['mid']}')),
               ),
               GetPage(
                 name: '/videoV',
@@ -145,6 +150,13 @@ void main() {
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 16));
+        if (item == cases.first) {
+          await tester.tap(find.text('sample'));
+          await tester.pumpAndSettle();
+          expect(find.text('UP 1'), findsOneWidget);
+          Get.back<void>();
+          await tester.pumpAndSettle();
+        }
         final layer = tester.widget<NetworkImgLayer>(
           find.byType(NetworkImgLayer),
         );

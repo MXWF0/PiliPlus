@@ -15,11 +15,13 @@
   }
 
   const isMall = location.origin === 'https://mall.bilibili.com';
+  const bridgeToken = typeof piliMallBridgeToken === 'string' ? piliMallBridgeToken : null;
   const routerPaths = new Set(['/neul/index.html', '/neul-next/index.html']);
   const query = () => new URLSearchParams(location.search);
-  const genericLanding = () => isMall && location.pathname === '/neul-next/index.html' && !query().get('page');
-  const isAccount = () => isMall && routerPaths.has(location.pathname) && query().get('page') === 'box_me';
-  const aftersalePages = new Set(['aftersale_list', 'aftersale_listRefund', 'aftersale_aftersaleList', 'aftersale_detail', 'aftersale_detailRefund']);
+  const pageParameter = (params = query()) => params.get('page')?.toLowerCase() ?? '';
+  const genericLanding = () => isMall && location.pathname === '/neul-next/index.html' && !pageParameter();
+  const isAccount = () => isMall && routerPaths.has(location.pathname) && pageParameter() === 'box_me';
+  const aftersalePages = new Set(['aftersale_list', 'aftersale_listrefund', 'aftersale_aftersalelist', 'aftersale_detail', 'aftersale_detailrefund']);
   const receiving = () => (query().get('hashstatus') ?? query().get('status')) === '3';
   let config = {width: 0, bottom: 0};
   let landingFamily = null, reportedLanding = null;
@@ -29,18 +31,18 @@
     const path = location.pathname.toLowerCase();
     return isMall
       ? ['/neul-next/ticket/eticket.html', '/mall-dayu/neul-next/ticket/eticket.html'].includes(path) ||
-        (routerPaths.has(location.pathname) && query().get('page')?.toLowerCase() === 'ticket_eticket')
+        (routerPaths.has(location.pathname) && pageParameter() === 'ticket_eticket')
       : path === '/m/platform/eticket.html';
   };
   const legacyPages = new Set(['/', '/index.html', '/category.html', '/list.html', '/newlist.html', '/detail.html', '/orderlist.html', '/orderdetail.html', '/addresslist.html', '/couponlist.html', '/neul-next/ticket/home.html', '/neul-next/ticket/movieHome.html', '/neul-next/ticket/collection.html', '/neul-next/ticket/eTicket.html']);
-  const routerPages = new Set(['mall_cart', 'box_me', 'flow_searchResult', ...aftersalePages]);
+  const routerPages = new Set(['mall_cart', 'box_me', 'flow_searchresult', ...aftersalePages]);
   const ticketPages = new Set(['/platform/home.html', '/platform/search.html', '/platform/detail.html', '/m/platform/home.html', '/m/platform/search.html', '/m/platform/detail.html', '/h5/detail.html', '/m/platform/eticket.html']);
   const shellMatches = () => config.shell?.href?.split('#', 1)[0] === location.href.split('#', 1)[0];
   const shellFamily = () => shellMatches() ? config.shell.family : null;
   const recognized = () => isElectronicTicket() || (isMall ? legacyPages.has(location.pathname) || isMallTicketDetail() ||
     (genericLanding() && landingFamily != null) ||
-    (routerPaths.has(location.pathname) && (routerPages.has(query().get('page')) || shellFamily() != null)) ||
-    (location.pathname === '/neul-next/detailuniversal/detail.html' && query().get('page') === 'detailuniversal_detail') : ticketPages.has(location.pathname));
+    (routerPaths.has(location.pathname) && (routerPages.has(pageParameter()) || shellFamily() != null)) ||
+    (location.pathname === '/neul-next/detailuniversal/detail.html' && pageParameter() === 'detailuniversal_detail') : ticketPages.has(location.pathname));
   if (!recognized() && !(isMall && routerPaths.has(location.pathname))) return;
 
   const root = document.documentElement;
@@ -104,7 +106,7 @@
   const promotionLink = element => element.matches('a.item') && element.protocol === 'https:' &&
     ['www.biligo.com', 'mall.bilibili.com'].includes(element.hostname) &&
     element.pathname === '/neul/index.html' &&
-    ['mall_tryoutmissevanlist', 'mall_tryoutmangalist'].includes(new URLSearchParams(element.search).get('page'));
+    ['mall_tryoutmissevanlist', 'mall_tryoutmangalist'].includes(pageParameter(new URLSearchParams(element.search)));
   const promotionRow = element => {
     if (!element?.matches('.container')) return;
     const onlyPromotions = element.children.length > 0 && [...element.children].every(promotionLink) &&
@@ -242,9 +244,9 @@
     scheduled = false;
     landingFamily = detectLanding();
     const landing = genericLanding() ? `${location.href}\n${landingFamily ?? ''}` : null;
-    if (landing && landing !== reportedLanding && window.flutter_inappwebview?.callHandler) {
+    if (bridgeToken && landing && landing !== reportedLanding && window.flutter_inappwebview?.callHandler) {
       reportedLanding = landing;
-      window.flutter_inappwebview.callHandler('piliMallPageFamily', location.href, landingFamily ?? '');
+      window.flutter_inappwebview.callHandler('piliMallPageFamily', bridgeToken, location.href, landingFamily ?? '');
     }
     if (!landing) reportedLanding = null;
     const identified = recognized();
@@ -284,7 +286,7 @@
     if (isMall && location.pathname === '/orderdetail.html') page = 'order-detail';
     if (isMall && location.pathname === '/couponlist.html') page = 'coupon';
     if (isMall && routerPaths.has(location.pathname)) {
-      const accountPage = params.get('page');
+      const accountPage = pageParameter(params);
       if (accountPage === 'box_me') page = 'account';
       if (aftersalePages.has(accountPage)) page = 'aftersale';
       if (!genericLanding() && shellFamily()) page = shellFamily();
@@ -293,10 +295,10 @@
     if (landingFamily) page = landingFamily;
     syncShellHeaders(page);
     if (isMall && location.pathname === '/category.html' && document.querySelector('.category-main .category-part-container') && document.querySelector('.header .search-input')) page = 'category';
-    if (isMall && routerPaths.has(location.pathname) && params.get('page') === 'flow_searchResult' && document.querySelector('.search-result-wrap .header-sticky .header-wrap') && document.querySelector('.search-result-wrap .filter-wrap')) page = 'search';
+    if (isMall && routerPaths.has(location.pathname) && pageParameter(params) === 'flow_searchresult' && document.querySelector('.search-result-wrap .header-sticky .header-wrap') && document.querySelector('.search-result-wrap .filter-wrap')) page = 'search';
     if (isMall && ['/list.html', '/newlist.html'].includes(location.pathname) && document.querySelector('#app .main-goods-container') && document.querySelector('#app .main-filter-bar')) page = 'list';
     if (isMall && ['/detail.html', '/neul-next/detailuniversal/detail.html'].includes(location.pathname) && document.querySelector('.detail-container-wrap .product-info-area') && document.querySelector('.detail-container-wrap .bottom-bar-module .buy-cart-button')) page = 'detail';
-    if (isMall && routerPaths.has(location.pathname) && params.get('page') === 'mall_cart' && document.querySelector('.bil-cart #cartHeader') && document.querySelector('.bil-cart #cartFooter .footer-content')) page = 'cart';
+    if (isMall && routerPaths.has(location.pathname) && pageParameter(params) === 'mall_cart' && document.querySelector('.bil-cart #cartHeader') && document.querySelector('.bil-cart #cartFooter .footer-content')) page = 'cart';
     const themed = page && homeStyle && config.theme;
     if (themed) root.setAttribute('data-pp-page', page);
     else root.removeAttribute('data-pp-page');
@@ -391,8 +393,8 @@
   const scrollSelector = '.scroll-view-container,.scroll-view-content,.scroll-container,.franky-scroll-view,.category-part-container';
   let gesture, scrollTimer, scrollFrame, scrollDelta = 0, scrollTop = false, reported = false;
   const reportScroll = ended => {
-    if (config.scrollEnabled && !document.hidden && window.flutter_inappwebview?.callHandler) {
-      window.flutter_inappwebview.callHandler('piliMallScroll', {
+    if (bridgeToken && config.scrollEnabled && !document.hidden && window.flutter_inappwebview?.callHandler) {
+      window.flutter_inappwebview.callHandler('piliMallScroll', bridgeToken, location.href, {
         delta: config.width > 0 ? scrollDelta * config.width / window.innerWidth : 0,
         ended, top: scrollTop,
       });

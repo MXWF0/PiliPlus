@@ -1,9 +1,18 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:PiliPlus/grpc/bilibili/community/service/dm/v1.pb.dart'
+    show DanmakuElem, DmSegMobileReply, DmSegMobileReq;
+import 'package:PiliPlus/grpc/grpc_req.dart';
+import 'package:PiliPlus/http/init.dart';
+import 'package:PiliPlus/models_new/download/bili_download_entry_info.dart';
+import 'package:PiliPlus/mx/download/download_progress.dart';
 import 'package:PiliPlus/mx/download/download_rate_limiter.dart';
 import 'package:PiliPlus/mx/download/download_settings.dart';
 import 'package:PiliPlus/mx/download/task_pool.dart';
 import 'package:PiliPlus/mx/media/offline_export.dart';
+import 'package:PiliPlus/services/download/download_service.dart';
+import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -15,7 +24,17 @@ import 'package:material_ui/material_ui.dart';
 
 Future<void> _flushTasks() => Future<void>.delayed(Duration.zero);
 
+class _Stopwatch extends Fake implements Stopwatch {
+  @override
+  int elapsedMicroseconds = 0;
+}
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    GStorage.setting = await Hive.openBox('download', bytes: Uint8List(0));
+  });
+  tearDownAll(Hive.close);
   test('CID pool starts two unique jobs and isolates errors', () async {
     final launches = <int>[];
     final failures = <int>[];
@@ -79,9 +98,10 @@ void main() {
   });
 
   testWidgets(
-    'media tracks share a byte limit and cancellation releases the next chunk',
+    'concurrent media reservations share a rate and credit elapsed I/O time',
     (tester) async {
-      final limiter = DownloadRateLimiter()..bytesPerSecond = 100;
+      final clock = _Stopwatch();
+      final limiter = DownloadRateLimiter(clock: clock)..bytesPerSecond = 100;
       final first = CancelToken();
       final second = CancelToken();
       var completed = false;
@@ -96,12 +116,110 @@ void main() {
       first.cancel();
       await tester.pump();
       await cancelled;
-      await tester.pump(const Duration(milliseconds: 499));
+      await tester.pump(const Duration(milliseconds: 1249));
       expect(completed, isFalse);
       await tester.pump(const Duration(milliseconds: 1));
       await queued;
       expect(completed, isTrue);
-      await tester.pump(const Duration(seconds: 1));
+      clock.elapsedMicroseconds = 2000000;
+      await limiter.acquire(50, second);
+    },
+  );
+
+  testWidgets('failed, invalidated and cooling notifications can retry', (
+    tester,
+  ) async {
+    const channel = MethodChannel('com.example.piliplus/download_progress');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final progress = MxDownloadProgress(isAndroid: true);
+    addTearDown(progress.dispose);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    var calls = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.arguments, [1, 20]);
+      return switch (++calls) {
+        1 => throw PlatformException(code: 'download_service_unavailable'),
+        2 => false,
+        _ => true,
+      };
+    });
+    await progress.update(1, 20);
+    await progress.update(1, 20);
+    await progress.update(1, 20);
+    await progress.update(1, 20);
+    expect(calls, 3);
+
+    await messenger.handlePlatformMessage(
+      channel.name,
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('invalidated'),
+      ),
+      (_) {},
+    );
+    await progress.update(1, 20);
+    expect(calls, 4);
+  });
+
+  test(
+    'unknown duration downloads the first danmaku segment with its token',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('mx-danmaku-');
+      addTearDown(() => dir.delete(recursive: true));
+      final service = DownloadService();
+      final token = CancelToken();
+      final entry = BiliDownloadEntryInfo(
+        isCompleted: false,
+        totalBytes: 0,
+        downloadedBytes: 0,
+        title: 'test',
+        cover: '',
+        preferedVideoQuality: 64,
+        guessedTotalBytes: 0,
+        totalTimeMilli: 0,
+        danmakuCount: 1,
+        avid: 1,
+        bvid: 'test',
+        source: SourceInfo(avId: 1, cid: 2),
+      )..entryDirPath = dir.path;
+      Request();
+      var requests = 0;
+      final interceptor = InterceptorsWrapper(
+        onRequest: (options, handler) {
+          requests++;
+          expect(options.cancelToken, same(token));
+          final payload = options.data as Uint8List;
+          final request = DmSegMobileReq.fromBuffer(
+            GrpcReq.decompressProtobuf(payload),
+          );
+          expect(request.segmentIndex.toInt(), 1);
+          final reply = DmSegMobileReply(elems: [DanmakuElem(content: 'test')]);
+          handler.resolve(
+            Response(
+              requestOptions: options,
+              data: GrpcReq.compressProtobuf(reply.writeToBuffer()),
+              headers: Headers.fromMap({
+                'Grpc-Status': ['0'],
+              }),
+            ),
+          );
+        },
+      );
+      Request.dio.interceptors.insert(0, interceptor);
+      addTearDown(() => Request.dio.interceptors.remove(interceptor));
+      expect(await service.downloadDanmaku(entry: entry, token: token), isTrue);
+      final data = await File('${dir.path}/${PathUtils.danmakuName}')
+          .readAsBytes();
+      expect(DmSegMobileReply.fromBuffer(data).elems.single.content, 'test');
+      token.cancel();
+      expect(
+        await service.downloadDanmaku(
+          entry: entry,
+          isUpdate: true,
+          token: token,
+        ),
+        isFalse,
+      );
+      expect(requests, 1);
     },
   );
 
@@ -132,8 +250,6 @@ void main() {
   testWidgets(
     'download settings preserve defaults and save speed and task count',
     (tester) async {
-      GStorage.setting = await Hive.openBox('download', bytes: Uint8List(0));
-      addTearDown(Hive.close);
       await GStorage.setting.put(SettingBoxKey.downloadConcurrency, 3);
       expect(Pref.downloadRateLimit, 0);
       await tester.pumpWidget(

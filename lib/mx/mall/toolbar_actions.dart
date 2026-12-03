@@ -106,14 +106,18 @@ class _MallTicketBrightnessButtonState extends State<MallTicketBrightnessButton>
         .then((_) async {
           try {
             if (enabled) {
-              _previousBrightness =
-                  await platform.hasApplicationScreenBrightnessChanged
-                  ? await platform.application
-                  : null;
-              await platform.setApplicationScreenBrightness(1);
-              _brightnessApplied = true;
-              await ScreenAwake.ticket.set(true);
-              _keepsScreenOn = true;
+              if (!_brightnessApplied) {
+                _previousBrightness =
+                    await platform.hasApplicationScreenBrightnessChanged
+                    ? await platform.application
+                    : null;
+                await platform.setApplicationScreenBrightness(1);
+                _brightnessApplied = true;
+              }
+              if (!_keepsScreenOn) {
+                await ScreenAwake.ticket.set(true, owner: this);
+                _keepsScreenOn = true;
+              }
             } else {
               await _restore(platform);
             }
@@ -147,18 +151,19 @@ class _MallTicketBrightnessButtonState extends State<MallTicketBrightnessButton>
   Future<void> _restore(ScreenBrightnessPlatform platform) async {
     try {
       if (_brightnessApplied) {
-        _brightnessApplied = false;
         final previous = _previousBrightness;
         if (previous == null) {
           await platform.resetApplicationScreenBrightness();
         } else {
           await platform.setApplicationScreenBrightness(previous);
         }
+        _brightnessApplied = false;
+        _previousBrightness = null;
       }
     } finally {
       if (_keepsScreenOn) {
+        await ScreenAwake.ticket.set(false, owner: this);
         _keepsScreenOn = false;
-        await ScreenAwake.ticket.set(false);
       }
     }
   }
@@ -171,8 +176,12 @@ class _MallTicketBrightnessButtonState extends State<MallTicketBrightnessButton>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (_highlighted && state != AppLifecycleState.resumed) {
-      _setHighlighted(false);
+    if (state == .hidden || state == .paused || state == .detached) {
+      if (_highlighted) {
+        _setHighlighted(false);
+      } else if (_brightnessApplied || _keepsScreenOn) {
+        _apply(false);
+      }
     }
   }
 
@@ -181,6 +190,8 @@ class _MallTicketBrightnessButtonState extends State<MallTicketBrightnessButton>
     WidgetsBinding.instance.removeObserver(this);
     if (_highlighted) {
       widget.onHighlight?.call(false);
+    }
+    if (_highlighted || _brightnessApplied || _keepsScreenOn) {
       _apply(false);
     }
     super.dispose();

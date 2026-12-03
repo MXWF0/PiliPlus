@@ -7,15 +7,27 @@ import android.os.Bundle
 import android.view.WindowManager.LayoutParams
 import com.example.piliplus.mx.OfflineExportChannel
 import com.example.piliplus.mx.DownloadProgressChannel
+import com.example.piliplus.mx.PipChannel
+import com.example.piliplus.mx.DisplayChannel
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : AudioServiceActivity() {
     private var offlineExport: OfflineExportChannel? = null
+    private var displayChannel: DisplayChannel? = null
+    var mxPip: PipChannel? = null
+        private set
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        displayChannel?.dispose()
+        displayChannel = DisplayChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            mxPip?.dispose()
+            mxPip = PipChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        }
+        offlineExport?.dispose()
         offlineExport = OfflineExportChannel(flutterEngine.dartExecutor.binaryMessenger)
         if (!flutterEngine.plugins.has(DownloadProgressChannel::class.java)) {
             flutterEngine.plugins.add(DownloadProgressChannel())
@@ -57,16 +69,22 @@ class MainActivity : AudioServiceActivity() {
                         "outline", "outline_variant",
                     )
                     result.success(listOf("light", "dark").associateWith { mode ->
-                        roles.associateWith { role ->
+                        roles.mapNotNull { role ->
                             val id = resources.getIdentifier("system_${role}_$mode", "color", "android")
-                            resources.getColor(id, null)
-                        }
+                            if (id == 0) null else role to resources.getColor(id, null)
+                        }.toMap()
                     })
                 }
             }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        displayChannel?.dispose()
+        displayChannel = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            mxPip?.dispose()
+            mxPip = null
+        }
         offlineExport?.dispose()
         offlineExport = null
         super.cleanUpFlutterEngine(flutterEngine)

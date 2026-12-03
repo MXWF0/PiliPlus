@@ -59,6 +59,7 @@ abstract final class VideoHttp {
     required int ps,
     required int freshIdx,
     bool desktop = false,
+    void Function(List<Map<String, dynamic>>)? onSnapshot,
   }) async {
     final Map<String, Object> params;
     if (desktop) {
@@ -91,18 +92,26 @@ abstract final class VideoHttp {
     );
     if (res.data['code'] == 0) {
       List<RcmdVideoItemModel> list = <RcmdVideoItemModel>[];
+      final snapshot = <Map<String, dynamic>>[];
       for (final i in res.data['data']['item']) {
-        //过滤掉live与ad，以及拉黑用户
-        if (_filterWebRcmd(i)) continue;
-        final videoItem = RcmdVideoItemModel.fromJson(i);
-        if (!RecommendFilter.filterWithExempt(videoItem)) {
+        if (decodeWebRecommendation(i) case final videoItem?) {
           list.add(videoItem);
+          if (onSnapshot != null) snapshot.add(i);
         }
       }
+      if (snapshot.isNotEmpty) onSnapshot!(snapshot);
       return Success(list);
     } else {
       return Error(res.data['message']);
     }
+  }
+
+  static RcmdVideoItemModel? decodeWebRecommendation(
+    Map<String, dynamic> item,
+  ) {
+    if (_filterWebRcmd(item)) return null;
+    final video = RcmdVideoItemModel.fromJson(item);
+    return RecommendFilter.filterWithExempt(video) ? null : video;
   }
 
   static bool _filterWebRcmd(dynamic i) {
@@ -136,6 +145,7 @@ abstract final class VideoHttp {
   // 添加额外的loginState变量模拟未登录状态
   static Future<LoadingState<List<RcmdVideoItemAppModel>>> rcmdVideoListApp({
     required int freshIdx,
+    void Function(List<Map<String, dynamic>>)? onSnapshot,
   }) async {
     final params = {
       'build': 8430300,
@@ -187,18 +197,26 @@ abstract final class VideoHttp {
     );
     if (res.data['code'] == 0) {
       final list = <RcmdVideoItemAppModel>[];
+      final snapshot = <Map<String, dynamic>>[];
       for (final i in res.data['data']['items']) {
-        // 屏蔽推广和拉黑用户
-        if (_filterAppRcmd(i)) continue;
-        final videoItem = RcmdVideoItemAppModel.fromJson(i);
-        if (!RecommendFilter.filterWithExempt(videoItem)) {
+        if (decodeAppRecommendation(i) case final videoItem?) {
           list.add(videoItem);
+          if (onSnapshot != null) snapshot.add(i);
         }
       }
+      if (snapshot.isNotEmpty) onSnapshot!(snapshot);
       return Success(list);
     } else {
       return Error(res.data['message']);
     }
+  }
+
+  static RcmdVideoItemAppModel? decodeAppRecommendation(
+    Map<String, dynamic> item,
+  ) {
+    if (_filterAppRcmd(item)) return null;
+    final video = RcmdVideoItemAppModel.fromJson(item);
+    return RecommendFilter.filterWithExempt(video) ? null : video;
   }
 
   static bool _filterHotAndRank(dynamic i) {
@@ -248,44 +266,46 @@ abstract final class VideoHttp {
     String? language,
     bool voiceBalance = false,
     bool fallback = false,
+    CancelToken? cancelToken,
   }) async {
     final dmImgStr = Utils.base64EncodeRandomString(16, 64);
     final dmCoverImgStr = Utils.base64EncodeRandomString(32, 128);
-    final params = await WbiSign.makSign({
-      'avid': ?avid,
-      'bvid': ?bvid,
-      'ep_id': ?epid,
-      'season_id': ?seasonId,
-      'cid': cid,
-      'qn': qn,
-      // 获取所有格式的视频
-      'fnval': 4048,
-      'fourk': 1,
-      'fnver': 0,
-      'voice_balance': voiceBalance ? 1 : 0,
-      'gaia_source': 'pre-load',
-      'isGaiaAvoided': true,
-      'web_location': 1315873,
-      if (videoType != .ugc && !fallback) ...{
-        'biz_type': ?videoType.bizType,
-        'scene': 'normal',
-        'from_client': 'BROWSER',
-        'drm_tech_type': 0,
-        'app_id': 100,
-      },
-      // 免登录查看1080p
-      if (tryLook) 'try_look': 1,
-      'dm_img_list': '[]',
-      'dm_img_str': dmImgStr,
-      'dm_cover_img_str': dmCoverImgStr,
-      'dm_img_inter': '{"ds":[],"wh":[0,0,0],"of":[0,0,0]}',
-      'cur_language': ?language,
-    });
-
     try {
+      final params = await WbiSign.makSign({
+        'avid': ?avid,
+        'bvid': ?bvid,
+        'ep_id': ?epid,
+        'season_id': ?seasonId,
+        'cid': cid,
+        'qn': qn,
+        // 获取所有格式的视频
+        'fnval': 4048,
+        'fourk': 1,
+        'fnver': 0,
+        'voice_balance': voiceBalance ? 1 : 0,
+        'gaia_source': 'pre-load',
+        'isGaiaAvoided': true,
+        'web_location': 1315873,
+        if (videoType != .ugc && !fallback) ...{
+          'biz_type': ?videoType.bizType,
+          'scene': 'normal',
+          'from_client': 'BROWSER',
+          'drm_tech_type': 0,
+          'app_id': 100,
+        },
+        // 免登录查看1080p
+        if (tryLook) 'try_look': 1,
+        'dm_img_list': '[]',
+        'dm_img_str': dmImgStr,
+        'dm_cover_img_str': dmCoverImgStr,
+        'dm_img_inter': '{"ds":[],"wh":[0,0,0],"of":[0,0,0]}',
+        'cur_language': ?language,
+      }, cancelToken: cancelToken);
+
       final res = await Request().get(
         fallback ? videoType.fallbackApi : videoType.api,
         queryParameters: params,
+        cancelToken: cancelToken,
       );
 
       if (res.data['code'] == 0) {
@@ -319,6 +339,7 @@ abstract final class VideoHttp {
                 language: language,
                 voiceBalance: voiceBalance,
                 fallback: true,
+                cancelToken: cancelToken,
               );
             } else {
               final reason = result['not_playable_reason'];
@@ -355,6 +376,7 @@ abstract final class VideoHttp {
           language: language,
           voiceBalance: voiceBalance,
           fallback: fallback,
+          cancelToken: cancelToken,
         );
       }
       return Error(_parseVideoErr(res.data['code'], res.data['message']));
@@ -374,10 +396,15 @@ abstract final class VideoHttp {
   // 视频信息 标题、简介
   static Future<LoadingState<VideoDetailData>> videoIntro({
     required String bvid,
+    CancelToken? cancelToken,
   }) async {
     final res = await Request().get(
       Api.videoIntro,
-      queryParameters: await WbiSign.makSign({'bvid': bvid}),
+      queryParameters: await WbiSign.makSign(
+        {'bvid': bvid},
+        cancelToken: cancelToken,
+      ),
+      cancelToken: cancelToken,
     );
     if (res.data['code'] == 0) {
       return Success(VideoDetailData.fromJson(res.data['data']));
@@ -908,6 +935,7 @@ abstract final class VideoHttp {
     required int cid,
     dynamic seasonId,
     dynamic epId,
+    CancelToken? cancelToken,
   }) async {
     assert(aid != null || bvid != null);
     final res = await Request().get(
@@ -918,7 +946,8 @@ abstract final class VideoHttp {
         'cid': cid,
         'season_id': ?seasonId,
         'ep_id': ?epId,
-      }),
+      }, cancelToken: cancelToken),
+      cancelToken: cancelToken,
     );
     if (res.data['code'] == 0) {
       return Success(PlayInfoData.fromJson(res.data['data']));

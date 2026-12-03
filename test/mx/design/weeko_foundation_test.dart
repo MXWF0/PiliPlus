@@ -6,17 +6,28 @@ import 'package:PiliPlus/common/widgets/dialog/report_member.dart';
 import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
 import 'package:PiliPlus/common/widgets/g2_shape_border.dart';
 import 'package:PiliPlus/common/widgets/video_popup_menu.dart';
+import 'package:PiliPlus/models/common/account_type.dart';
 import 'package:PiliPlus/models/home/rcmd/result.dart';
+import 'package:PiliPlus/models/model_video.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
 import 'package:PiliPlus/mx/design/mx_popover_menu.dart';
 import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/pages/search/widgets/search_text.dart';
 import 'package:PiliPlus/pages/setting/widgets/slider_dialog.dart';
 import 'package:PiliPlus/pages/video/introduction/ugc/widgets/menu_row.dart';
+import 'package:PiliPlus/utils/accounts.dart';
+import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart';
+
+class _SimpleVideo extends BaseSimpleVideoItemModel {}
+
+class _UnknownOwner extends BaseOwner {}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -145,59 +156,62 @@ void main() {
     expect(shape.topOnly, isFalse);
   });
 
-  testWidgets('showWeekoActionSheet renders grouped cards and destructive row', (
-    tester,
-  ) async {
-    var deleted = false;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showWeekoActionSheet(
-                context,
-                title: '操作菜单',
-                groups: [
-                  WeekoActionGroup(
-                    title: '常规',
-                    items: [
-                      WeekoActionItem(
-                        title: '分享',
-                        leading: const Icon(Icons.share_outlined),
-                        onTap: () {},
-                      ),
-                    ],
-                  ),
-                  WeekoActionGroup(
-                    items: [
-                      WeekoActionItem(
-                        title: '删除',
-                        destructive: true,
-                        onTap: () => deleted = true,
-                      ),
-                    ],
-                  ),
-                ],
+  testWidgets(
+    'showWeekoActionSheet renders grouped cards and destructive row',
+    (
+      tester,
+    ) async {
+      var deleted = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showWeekoActionSheet(
+                  context,
+                  title: '操作菜单',
+                  groups: [
+                    WeekoActionGroup(
+                      title: '常规',
+                      items: [
+                        WeekoActionItem(
+                          title: '分享',
+                          leading: const Icon(Icons.share_outlined),
+                          onTap: () {},
+                        ),
+                      ],
+                    ),
+                    WeekoActionGroup(
+                      items: [
+                        WeekoActionItem(
+                          title: '删除',
+                          destructive: true,
+                          onTap: () => deleted = true,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                child: const Text('打开菜单'),
               ),
-              child: const Text('打开菜单'),
             ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.text('打开菜单'));
-    await tester.pumpAndSettle();
-    expect(find.text('操作菜单'), findsOneWidget);
-    expect(find.byType(WeekoSection), findsOneWidget);
-    expect(find.byType(WeekoCard), findsNWidgets(2));
-    expect(
-      tester.getSize(find.widgetWithText(ListTile, '删除')).height,
-      greaterThanOrEqualTo(48),
-    );
-    await tester.tap(find.text('删除'));
-    await tester.pumpAndSettle();
-    expect(deleted, isTrue);
-  });
+      );
+      await tester.tap(find.text('打开菜单'));
+      await tester.pumpAndSettle();
+      expect(find.text('操作菜单'), findsOneWidget);
+      expect(find.byType(WeekoSection), findsOneWidget);
+      expect(find.byType(WeekoCard), findsNWidgets(2));
+      expect(
+        tester.getSize(find.widgetWithText(ListTile, '删除')).height,
+        greaterThanOrEqualTo(48),
+      );
+      await tester.tap(find.text('删除'));
+      await tester.pumpAndSettle();
+      expect(deleted, isTrue);
+    },
+  );
 
   testWidgets('chips use flat G2 control shape without borders', (
     tester,
@@ -227,109 +241,121 @@ void main() {
     }
   });
 
-  testWidgets('WeekoSheetHeader and WeekoSliderTile support tap, value, and reset', (
-    tester,
-  ) async {
-    var tappedInfo = false;
-    var sliderValue = 1.5;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: StatefulBuilder(
-            builder: (context, setState) => Column(
-              children: [
-                WeekoSheetHeader(
-                  title: '参数设置',
-                  infoIcon: true,
-                  onTitleTap: () => tappedInfo = true,
-                  trailing: const Text('提示'),
-                ),
-                WeekoSliderTile(
-                  label: '缩放比例',
-                  valueText: '${sliderValue.toStringAsFixed(1)}x',
-                  value: sliderValue,
-                  min: 0.5,
-                  max: 2.5,
-                  divisions: 20,
-                  resetTooltip: '重置',
-                  onChanged: (val) => setState(() => sliderValue = val),
-                  onReset: () => setState(() => sliderValue = 1.0),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-
-    await tester.tap(find.text('参数设置'));
-    expect(tappedInfo, isTrue);
-    expect(find.text('提示'), findsOneWidget);
-    expect(find.text('1.5x'), findsOneWidget);
-
-    await tester.tap(find.byTooltip('重置'));
-    await tester.pump();
-    expect(sliderValue, 1.0);
-    expect(find.text('1.0x'), findsOneWidget);
-  });
-
-  for (final brightness in [Brightness.light, Brightness.dark]) {
-    testWidgets('weekoDarkPopupItem highlights selected option on $brightness', (
+  testWidgets(
+    'WeekoSheetHeader and WeekoSliderTile support tap, value, and reset',
+    (
       tester,
     ) async {
-      final scheme = ColorScheme.fromSeed(
-        seedColor: Colors.teal,
-        brightness: brightness,
-      );
+      var tappedInfo = false;
+      var sliderValue = 1.5;
       await tester.pumpWidget(
         MaterialApp(
-          theme: ThemeData.from(colorScheme: scheme),
           home: Scaffold(
-            body: Builder(
-              builder: (context) => PopupMenuButton<String>(
-                color: WeekoStyle.darkOverlayColor,
-                shape: WeekoStyle.darkOverlayShape,
-                itemBuilder: (context) => [
-                  weekoDarkPopupItem<String>(
-                    context,
-                    value: 'a',
-                    label: '1.0X',
-                    selected: true,
+            body: StatefulBuilder(
+              builder: (context, setState) => Column(
+                children: [
+                  WeekoSheetHeader(
+                    title: '参数设置',
+                    infoIcon: true,
+                    onTitleTap: () => tappedInfo = true,
+                    trailing: const Text('提示'),
                   ),
-                  weekoDarkPopupItem<String>(
-                    context,
-                    value: 'b',
-                    label: '1.5X',
-                  ),
-                  weekoDarkPopupItem<String>(
-                    context,
-                    value: 'c',
-                    label: '2.0X',
-                    enabled: false,
+                  WeekoSliderTile(
+                    label: '缩放比例',
+                    valueText: '${sliderValue.toStringAsFixed(1)}x',
+                    value: sliderValue,
+                    min: 0.5,
+                    max: 2.5,
+                    divisions: 20,
+                    resetTooltip: '重置',
+                    onChanged: (val) => setState(() => sliderValue = val),
+                    onReset: () => setState(() => sliderValue = 1.0),
                   ),
                 ],
-                child: const Text('弹出菜单'),
               ),
             ),
           ),
         ),
       );
 
-      await tester.tap(find.text('弹出菜单'));
-      await tester.pumpAndSettle();
+      await tester.tap(find.text('参数设置'));
+      expect(tappedInfo, isTrue);
+      expect(find.text('提示'), findsOneWidget);
+      expect(find.text('1.5x'), findsOneWidget);
 
-      final expectedAccent = brightness == Brightness.dark
-          ? scheme.primary
-          : scheme.inversePrimary;
-      expect(tester.widget<Text>(find.text('1.0X')).style!.color, expectedAccent);
-      expect(tester.widget<Text>(find.text('1.5X')).style!.color, Colors.white);
-      expect(
-        tester.widget<Text>(find.text('2.0X')).style!.color,
-        const Color(0x62FFFFFF),
-      );
-      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+      await tester.tap(find.byTooltip('重置'));
+      await tester.pump();
+      expect(sliderValue, 1.0);
+      expect(find.text('1.0x'), findsOneWidget);
+    },
+  );
+
+  for (final brightness in [Brightness.light, Brightness.dark]) {
+    testWidgets(
+      'weekoDarkPopupItem highlights selected option on $brightness',
+      (
+        tester,
+      ) async {
+        final scheme = ColorScheme.fromSeed(
+          seedColor: Colors.teal,
+          brightness: brightness,
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData.from(colorScheme: scheme),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => PopupMenuButton<String>(
+                  color: WeekoStyle.darkOverlayColor,
+                  shape: WeekoStyle.darkOverlayShape,
+                  itemBuilder: (context) => [
+                    weekoDarkPopupItem<String>(
+                      context,
+                      value: 'a',
+                      label: '1.0X',
+                      selected: true,
+                    ),
+                    weekoDarkPopupItem<String>(
+                      context,
+                      value: 'b',
+                      label: '1.5X',
+                    ),
+                    weekoDarkPopupItem<String>(
+                      context,
+                      value: 'c',
+                      label: '2.0X',
+                      enabled: false,
+                    ),
+                  ],
+                  child: const Text('弹出菜单'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('弹出菜单'));
+        await tester.pumpAndSettle();
+
+        final expectedAccent = brightness == Brightness.dark
+            ? scheme.primary
+            : scheme.inversePrimary;
+        expect(
+          tester.widget<Text>(find.text('1.0X')).style!.color,
+          expectedAccent,
+        );
+        expect(
+          tester.widget<Text>(find.text('1.5X')).style!.color,
+          Colors.white,
+        );
+        expect(
+          tester.widget<Text>(find.text('2.0X')).style!.color,
+          const Color(0x62FFFFFF),
+        );
+        expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgets(
@@ -585,6 +611,162 @@ void main() {
       for (final menuItem in items) {
         expect(menuItem.height, 38);
       }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('home video menu follows saved visibility without a reload', (
+    tester,
+  ) async {
+    final mainIndex = AccountType.main.index;
+    final previousAccount = Accounts.main;
+    Accounts.accountMode[mainIndex] = LoginAccount(
+      BiliCookieJar.fromJson({'DedeUserID': '123', 'bili_jct': 'csrf'}),
+      'access-key',
+      null,
+      null,
+      'fixture-buvid',
+    );
+    addTearDown(() => Accounts.accountMode[mainIndex] = previousAccount);
+    final item = RcmdVideoItemAppModel.fromJson({
+      'param': '12345',
+      'bvid': 'BV1xx411c7mD',
+      'title': '测试推荐视频',
+      'card_goto': 'av',
+      'args': {'up_name': '测试UP主', 'up_id': 88888},
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (_, child) => MxConfigScope(child: child!),
+        home: Scaffold(
+          body: Center(
+            child: VideoPopupMenu(
+              iconSize: 17,
+              videoItem: item,
+              isHomeFeed: true,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final button = find.byIcon(Icons.more_vert_outlined);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('复制链接'), findsOneWidget);
+    expect(find.text('加入稍后再看'), findsOneWidget);
+    expect(find.text('加入收藏'), findsOneWidget);
+    expect(find.text('访问主页'), findsNothing);
+    expect(find.text('不感兴趣'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    await GStorage.putSetting(SettingBoxKey.homeVideoMenuActions, ['copyLink']);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(find.text('复制链接'), findsOneWidget);
+    expect(find.text('加入稍后再看'), findsNothing);
+    expect(find.text('加入收藏'), findsNothing);
+    expect(find.text('不感兴趣'), findsNothing);
+    expect(find.text('拉黑：测试UP主'), findsNothing);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    await GStorage.putSetting(SettingBoxKey.homeVideoMenuActions, <String>[]);
+    await tester.pumpAndSettle();
+    expect(button, findsNothing);
+    await GStorage.putSetting(SettingBoxKey.homeVideoMenuActions, null);
+  });
+
+  testWidgets('video menu guards missing owner and malformed favorite id', (
+    tester,
+  ) async {
+    final previous = Accounts.main;
+    Accounts.accountMode[AccountType.main.index] = LoginAccount(
+      BiliCookieJar.fromJson({'DedeUserID': '123', 'bili_jct': 'csrf'}),
+      'access-key',
+      null,
+      null,
+      'fixture-buvid',
+    );
+    addTearDown(() => Accounts.accountMode[AccountType.main.index] = previous);
+    final item = _SimpleVideo()
+      ..bvid = 'bad-bvid'
+      ..owner = _UnknownOwner();
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: FlutterSmartDialog.init(),
+        navigatorObservers: [FlutterSmartDialog.observer],
+        home: Scaffold(
+          body: VideoPopupMenu(iconSize: 17, videoItem: item, isHomeFeed: true),
+        ),
+      ),
+    );
+    await tester.tap(find.byIcon(Icons.more_vert_outlined));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('拉黑'), findsNothing);
+    expect(find.text('复制链接'), findsOneWidget);
+    await tester.tap(find.text('加入收藏'));
+    await tester.pumpAndSettle();
+    expect(find.text('无法识别视频'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('video block menu uses a readable label for an unnamed owner', (
+    tester,
+  ) async {
+    final item = _SimpleVideo()..owner = (_UnknownOwner()..mid = 456);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: VideoPopupMenu(iconSize: 17, videoItem: item, isHomeFeed: true),
+        ),
+      ),
+    );
+    await tester.tap(find.byIcon(Icons.more_vert_outlined));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('拉黑：该 UP 主'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('确定拉黑 该 UP 主（456）？'), findsOneWidget);
+    expect(find.textContaining('null'), findsNothing);
+  });
+
+  testWidgets(
+    'manual slider input drops a result after the slider is removed',
+    (tester) async {
+      final show = ValueNotifier(true);
+      addTearDown(show.dispose);
+      int changes = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ValueListenableBuilder(
+              valueListenable: show,
+              builder: (_, visible, _) => visible
+                  ? WeekoSliderTile(
+                      label: '手动输入测试',
+                      valueText: '20',
+                      value: 20,
+                      min: 0,
+                      max: 100,
+                      onChanged: (_) => changes++,
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('20'));
+      await tester.pumpAndSettle();
+      final dialog = tester.element(find.byType(WeekoDialog));
+      show.value = false;
+      await tester.pump();
+      Navigator.of(dialog).pop<double>(60);
+      await tester.pumpAndSettle();
+      expect(changes, 0);
       expect(tester.takeException(), isNull);
     },
   );

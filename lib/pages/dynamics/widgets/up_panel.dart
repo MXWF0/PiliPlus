@@ -13,6 +13,8 @@ import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 class UpPanel extends StatefulWidget {
+  static const double topHeight = 72;
+
   const UpPanel({
     super.key,
     required this.upData,
@@ -48,7 +50,7 @@ class _UpPanelState extends State<UpPanel> {
       slivers: [
         if (isFixedSide)
           SliverPadding(
-            padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top + 50),
+            padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
           ),
         SliverToBoxAdapter(
           child: InkWell(
@@ -59,7 +61,7 @@ class _UpPanelState extends State<UpPanel> {
             onSecondaryTap: PlatformUtils.isMobile ? null : toFollowPage,
             child: Container(
               alignment: .center,
-              height: isTop ? 76 : 60,
+              height: isTop ? UpPanel.topHeight : 60,
               padding: isTop ? const .only(left: 12, right: 6) : null,
               child: Text.rich(
                 textAlign: .center,
@@ -210,7 +212,7 @@ class _UpPanelState extends State<UpPanel> {
     }
 
     return SizedBox(
-      height: 76,
+      height: isTop ? UpPanel.topHeight : 76,
       width: isTop ? 70 : null,
       child: InkWell(
         onTap: () {

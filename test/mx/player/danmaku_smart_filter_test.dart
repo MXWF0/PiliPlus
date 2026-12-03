@@ -8,11 +8,45 @@ import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:fixnum/fixnum.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  test(
+    'isolated index folds punctuation across segments and preserves weight',
+    () async {
+      final anchor = DanmakuElem(content: '???', progress: 359000, weight: 9);
+      final liked = DanmakuElem(
+        content: '？？？',
+        progress: 362000,
+        weight: 1,
+        likeCount: Int64(90),
+      );
+      final tied = DanmakuElem(
+        content: '? ? ?',
+        progress: 363000,
+        weight: 9,
+        likeCount: Int64(2),
+      );
+      final index = await compute(
+        DanmakuSmartFilter.indexSmart,
+        (
+          [
+            [anchor],
+            [liked, tied],
+          ],
+          true,
+        ),
+      );
+      final folded = index.values.single.single;
+      expect(folded.progress, 359000);
+      expect(folded.weight, 9);
+      expect(folded.likeCount, Int64(2));
+      expect(folded.count, 3);
+    },
+  );
   test('normalizes width, punctuation and common repeated interjections', () {
     expect(DanmakuSmartFilter.normalize('　Ｈｅｌｌｏ， world！？ '), 'helloworld');
     expect(DanmakuSmartFilter.normalize('哈哈哈哈！'), '哈哈');

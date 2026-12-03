@@ -4,6 +4,7 @@ import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/mx/player/fullscreen_panel_config.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/player_hint_surface.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:material_ui/material_ui.dart';
@@ -80,7 +81,10 @@ class FullscreenPanelEditor extends StatelessWidget {
                   _section(
                     '更多设置中的快捷项',
                     quick,
-                    FullscreenQuickAction.values,
+                    FullscreenQuickAction.values.where(
+                      (value) =>
+                          value.supported(desktop: PlatformUtils.isDesktop),
+                    ),
                     SettingBoxKey.fullscreenQuickActions,
                     (value) => value.label,
                   ),
@@ -111,7 +115,7 @@ class FullscreenPanelEditor extends StatelessWidget {
   Widget _section<T extends Enum>(
     String title,
     FullscreenPanelConfig<T> config,
-    List<T> group,
+    Iterable<T> group,
     String setting,
     String Function(T) labelFor,
   ) {

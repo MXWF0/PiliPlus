@@ -6,6 +6,8 @@ import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/player_bar.dart';
+import 'package:PiliPlus/common/widgets/scroll_under_toolbar.dart'
+    show ToolbarWallpaper;
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/mine_tab_type.dart';
 import 'package:PiliPlus/models/common/nav_bar_config.dart';
@@ -142,6 +144,7 @@ class _MediaPageState extends CommonPageState<MinePage>
                 child: IgnorePointer(
                   child: MxProgressiveBlurBackdrop(
                     progressListenable: _headerProgress,
+                    hasWallpaper: ToolbarWallpaper.isVisible(context),
                   ),
                 ),
               ),
@@ -285,7 +288,10 @@ class _MediaPageState extends CommonPageState<MinePage>
     return Obx(() {
       final userInfo = controller.userInfo.value;
       final levelInfo = userInfo.levelInfo;
-      final hasLevel = levelInfo != null;
+      final nextExp = levelInfo?.nextExp;
+      final experience = nextExp == null || nextExp <= 0
+          ? 0.0
+          : ((levelInfo?.currentExp ?? 0) / nextExp).clamp(0.0, 1.0);
       final isVip = userInfo.vipStatus != null && userInfo.vipStatus! > 0;
       final userStat = controller.userStat.value;
       return Column(
@@ -398,9 +404,7 @@ class _MediaPageState extends CommonPageState<MinePage>
                         constraints: const BoxConstraints(maxWidth: 225),
                         child: LinearProgressIndicator(
                           minHeight: 2.25,
-                          value: hasLevel
-                              ? levelInfo.currentExp! / levelInfo.nextExp!
-                              : 0,
+                          value: experience,
                           backgroundColor: theme.colorScheme.outline.withValues(
                             alpha: 0.4,
                           ),

@@ -76,8 +76,14 @@ class _MxDestinationViewState<T extends Object>
     _outgoing = outgoing;
     _direction = direction.toDouble();
     _incomingStart = offset + _direction;
+    final duration = _duration * _incomingStart.abs();
+    if (duration == Duration.zero) {
+      _outgoing = null;
+      _motion.stop();
+      return;
+    }
     _motion
-      ..duration = _duration * _incomingStart.abs()
+      ..duration = duration
       ..forward(from: 0);
   }
 

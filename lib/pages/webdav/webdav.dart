@@ -19,6 +19,7 @@ typedef _WebDavConfig = ({
 class WebDav {
   _WebDavConfig? _clientConfig;
   webdav.Client? _client;
+  bool _transferring = false;
 
   WebDav._internal();
   static final WebDav _instance = WebDav._internal();
@@ -77,42 +78,38 @@ class WebDav {
     return 'piliplus_settings_${DeviceUtils.platformName}.json';
   }
 
-  Future<void> backup() async {
-    // Keep the payload bound to the same settings snapshot as the connection.
-    final config = _getConfig();
-    final data = GStorage.exportAllSettings();
-    final webdav.Client client;
-    try {
-      client = await _connect(config);
-    } catch (e) {
-      SmartDialog.showToast('备份失败，请检查配置: $e');
-      return;
-    }
-    try {
-      final path = '${config.directory}/${_getFileName()}';
-      await replaceWebDavBackup(client, path, data);
-      SmartDialog.showToast('备份成功');
-    } catch (e) {
-      SmartDialog.showToast('备份失败: $e');
-    }
-  }
+  Future<void> backup() => _transfer(backup: true);
 
-  Future<void> restore() async {
-    final config = _getConfig();
-    final webdav.Client client;
-    try {
-      client = await _connect(config);
-    } catch (e) {
-      SmartDialog.showToast('恢复失败，请检查配置: $e');
+  Future<void> restore() => _transfer(backup: false);
+
+  Future<void> _transfer({required bool backup}) async {
+    if (_transferring) {
+      SmartDialog.showToast('备份或恢复正在进行');
       return;
     }
+    _transferring = true;
+    final operation = backup ? '备份' : '恢复';
     try {
+      final config = _getConfig();
+      final data = backup ? GStorage.exportAllSettings() : null;
+      final webdav.Client client;
+      try {
+        client = await _connect(config);
+      } catch (e) {
+        SmartDialog.showToast('$operation失败，请检查配置: $e');
+        return;
+      }
       final path = '${config.directory}/${_getFileName()}';
-      final data = await client.read(path);
-      await GStorage.importAllSettings(utf8.decode(data));
-      SmartDialog.showToast('恢复成功');
+      if (data != null) {
+        await replaceWebDavBackup(client, path, data);
+      } else {
+        await GStorage.importAllSettings(utf8.decode(await client.read(path)));
+      }
+      SmartDialog.showToast('$operation成功');
     } catch (e) {
-      SmartDialog.showToast('恢复失败: $e');
+      SmartDialog.showToast('$operation失败: $e');
+    } finally {
+      _transferring = false;
     }
   }
 }

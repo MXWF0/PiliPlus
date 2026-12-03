@@ -66,28 +66,35 @@ ColorScheme _buildStandardColorScheme(Color seed, Brightness brightness) {
   const lightText = Colors.white;
 
   final surface = isDark ? const Color(0xFF121316) : const Color(0xFFF7F8FA);
-  final surfaceDim =
-      isDark ? const Color(0xFF0E0F12) : const Color(0xFFECEEF2);
+  final surfaceDim = isDark ? const Color(0xFF0E0F12) : const Color(0xFFECEEF2);
   final surfaceBright = isDark ? const Color(0xFF282B33) : Colors.white;
-  final surfaceContainerLowest = isDark ? const Color(0xFF0B0C0E) : Colors.white;
+  final surfaceContainerLowest = isDark
+      ? const Color(0xFF0B0C0E)
+      : Colors.white;
   final surfaceContainerLow = isDark ? const Color(0xFF1B1D22) : Colors.white;
-  final surfaceContainer =
-      isDark ? const Color(0xFF202228) : const Color(0xFFF1F3F6);
-  final surfaceContainerHigh =
-      isDark ? const Color(0xFF272A32) : const Color(0xFFEAECEF);
-  final surfaceContainerHighest =
-      isDark ? const Color(0xFF31353F) : const Color(0xFFE2E5EA);
-  final onSurface =
-      isDark ? const Color(0xFFECEEF2) : const Color(0xFF181A1F);
-  final onSurfaceVariant =
-      isDark ? const Color(0xFF9CA3B0) : const Color(0xFF5E6470);
+  final surfaceContainer = isDark
+      ? const Color(0xFF202228)
+      : const Color(0xFFF1F3F6);
+  final surfaceContainerHigh = isDark
+      ? const Color(0xFF272A32)
+      : const Color(0xFFEAECEF);
+  final surfaceContainerHighest = isDark
+      ? const Color(0xFF31353F)
+      : const Color(0xFFE2E5EA);
+  final onSurface = isDark ? const Color(0xFFECEEF2) : const Color(0xFF181A1F);
+  final onSurfaceVariant = isDark
+      ? const Color(0xFF9CA3B0)
+      : const Color(0xFF5E6470);
   final outline = isDark ? const Color(0xFF6E7583) : const Color(0xFF8C93A0);
-  final outlineVariant =
-      isDark ? const Color(0xFF2E323C) : const Color(0xFFDDE0E6);
-  final inverseSurface =
-      isDark ? const Color(0xFFE8EAEE) : const Color(0xFF22252B);
-  final onInverseSurface =
-      isDark ? const Color(0xFF1A1C20) : const Color(0xFFF2F4F7);
+  final outlineVariant = isDark
+      ? const Color(0xFF2E323C)
+      : const Color(0xFFDDE0E6);
+  final inverseSurface = isDark
+      ? const Color(0xFFE8EAEE)
+      : const Color(0xFF22252B);
+  final onInverseSurface = isDark
+      ? const Color(0xFF1A1C20)
+      : const Color(0xFFF2F4F7);
 
   final seedHsl = HSLColor.fromColor(baseSeed);
   final isNeutralSeed = seedHsl.saturation < 0.08;
@@ -168,13 +175,19 @@ ColorScheme _buildStandardColorScheme(Color seed, Brightness brightness) {
     secondaryFixedDim,
     onSecondaryFixed,
     onSecondaryFixedVariant,
-  ) = _buildFixedGroup(secondarySeed, lightSurface: Colors.white);
+  ) = _buildFixedGroup(
+    secondarySeed,
+    lightSurface: Colors.white,
+  );
   final (
     tertiaryFixed,
     tertiaryFixedDim,
     onTertiaryFixed,
     onTertiaryFixedVariant,
-  ) = _buildFixedGroup(tertiarySeed, lightSurface: Colors.white);
+  ) = _buildFixedGroup(
+    tertiarySeed,
+    lightSurface: Colors.white,
+  );
 
   final inversePrimary = _ensureContrast(
     primary,
@@ -184,10 +197,12 @@ ColorScheme _buildStandardColorScheme(Color seed, Brightness brightness) {
 
   final error = isDark ? const Color(0xFFF28B82) : const Color(0xFFD93025);
   final onError = isDark ? darkText : Colors.white;
-  final errorContainer =
-      isDark ? const Color(0xFF4B1D1B) : const Color(0xFFFCE8E6);
-  final onErrorContainer =
-      isDark ? const Color(0xFFFAD2CF) : const Color(0xFFA50E0E);
+  final errorContainer = isDark
+      ? const Color(0xFF4B1D1B)
+      : const Color(0xFFFCE8E6);
+  final onErrorContainer = isDark
+      ? const Color(0xFFFAD2CF)
+      : const Color(0xFFA50E0E);
 
   return fallback.copyWith(
     brightness: brightness,
@@ -286,7 +301,9 @@ Color _deriveRoleSeed(
       isValid: (c) =>
           _contrast(c, surface) >= 4.5 && _contrast(lightText, c) >= 4.7,
     );
-    return (onLight ?? const Color(0xFFC4C9D4), lightText);
+    return onLight == null
+        ? (const Color(0xFFC4C9D4), darkText)
+        : (onLight, lightText);
   }
 
   final withWhite = _findClosestLightness(
@@ -304,7 +321,9 @@ Color _deriveRoleSeed(
     isValid: (c) =>
         _contrast(c, surface) >= 3.4 && _contrast(darkText, c) >= 4.7,
   );
-  return (withDark ?? const Color(0xFF4B5160), darkText);
+  return withDark == null
+      ? (const Color(0xFF4B5160), lightText)
+      : (withDark, darkText);
 }
 
 (Color, Color, Color, Color) _buildFixedGroup(
@@ -314,7 +333,10 @@ Color _deriveRoleSeed(
   final hsl = HSLColor.fromColor(roleSeed);
   final toned = hsl.withLightness(hsl.lightness.clamp(0.32, 0.52)).toColor();
   final fixed = Color.alphaBlend(toned.withValues(alpha: 0.14), lightSurface);
-  final fixedDim = Color.alphaBlend(toned.withValues(alpha: 0.24), lightSurface);
+  final fixedDim = Color.alphaBlend(
+    toned.withValues(alpha: 0.24),
+    lightSurface,
+  );
   final onFixed = _ensureContrast(
     roleSeed,
     fixedDim,
@@ -359,13 +381,43 @@ Color _ensureContrast(
 }) {
   final hsl = HSLColor.fromColor(seed);
   final preferredL = preferDark ? 0.34 : 0.78;
-  final match = _findClosestLightness(
-    hsl,
-    preferredL: preferredL,
-    isValid: (c) => _contrast(c, background) >= minRatio,
-  );
-  if (match != null) return match;
-  return preferDark ? const Color(0xFF14161A) : Colors.white;
+  final luminance = background.computeLuminance();
+  bool valid(Color color) {
+    final candidate = color.computeLuminance();
+    return (math.max(candidate, luminance) + 0.05) /
+            (math.min(candidate, luminance) + 0.05) >=
+        minRatio;
+  }
+
+  final preferred = hsl.withLightness(preferredL).toColor();
+  if (valid(preferred)) return preferred;
+
+  // Luminance increases with lightness at a fixed hue and saturation.
+  // Search each side from its qualifying endpoint towards the preferred tone.
+  double? closest(double validLightness) {
+    if (!valid(hsl.withLightness(validLightness).toColor())) return null;
+    var invalidLightness = preferredL;
+    for (var i = 0; i < 12; i++) {
+      final midpoint = (validLightness + invalidLightness) / 2;
+      if (valid(hsl.withLightness(midpoint).toColor())) {
+        validLightness = midpoint;
+      } else {
+        invalidLightness = midpoint;
+      }
+    }
+    return validLightness;
+  }
+
+  final dark = closest(0.04);
+  final light = closest(0.96);
+  final nearest = dark != null && light != null
+      ? (preferredL - dark <= light - preferredL ? dark : light)
+      : dark ?? light;
+  if (nearest != null) return hsl.withLightness(nearest).toColor();
+  return _contrast(Colors.black, background) >=
+          _contrast(Colors.white, background)
+      ? Colors.black
+      : Colors.white;
 }
 
 double _contrast(Color a, Color b) {

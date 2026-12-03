@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
@@ -8,7 +9,6 @@ import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/physics.dart' show SpringDescription, SpringSimulation;
 import 'package:flutter/rendering.dart'
     show BoxHitTestResult, RenderProxyBox, TransformLayer;
-import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
@@ -58,16 +58,14 @@ Offset mxAnchorFromContext(
   Alignment alignment = Alignment.center,
 }) {
   final renderObject = context.findRenderObject();
-  if (renderObject is! RenderBox || !renderObject.hasSize) {
+  if (renderObject is! RenderBox ||
+      !renderObject.attached ||
+      !renderObject.hasSize) {
     return Offset.zero;
   }
   final size = renderObject.size;
   final local = alignment.alongSize(size);
-  final overlay = Navigator.of(context).overlay?.context.findRenderObject();
-  return renderObject.localToGlobal(
-    local,
-    ancestor: overlay is RenderBox ? overlay : null,
-  );
+  return renderObject.localToGlobal(local);
 }
 
 Future<T?> showMxPopoverMenu<T>({
@@ -86,13 +84,18 @@ Future<T?> showMxPopoverMenu<T>({
   if (haptic) {
     HapticFeedback.selectionClick();
   }
+  final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
+  final overlay = navigator.overlay?.context.findRenderObject();
+  final localAnchor = overlay is RenderBox && overlay.attached
+      ? overlay.globalToLocal(anchor)
+      : anchor;
   final capturedTheme = InheritedTheme.capture(
     from: context,
-    to: Navigator.of(context, rootNavigator: useRootNavigator).context,
+    to: navigator.context,
   );
-  return Navigator.of(context, rootNavigator: useRootNavigator).push<T>(
+  return navigator.push<T>(
     _MxPopoverRoute<T>(
-      anchor: anchor,
+      anchor: localAnchor,
       items: items,
       selectedValue: selectedValue,
       minWidth: minWidth,
@@ -161,6 +164,8 @@ class _MxPopoverRoute<T> extends PopupRoute<T> {
 
   static const _springCurve = MxPopoverSpringCurve();
   final _origin = _MxAnchorOrigin();
+  late final _panelAnimation = ProxyAnimation(animation);
+  AnimationController? _swipeAnimation;
   bool _dismissed = false;
   bool _scrollDismissing = false;
   int? _scrollDismissPointer;
@@ -194,23 +199,44 @@ class _MxPopoverRoute<T> extends PopupRoute<T> {
     if (event.pointer != _scrollDismissPointer) return;
     if (event is PointerUpEvent || event is PointerCancelEvent) {
       _detachGlobalPointer();
-      SchedulerBinding.instance.addPostFrameCallback((_) => _dismiss());
+      scheduleMicrotask(_dismiss);
     }
   }
 
   void _dismiss() {
-    if (_dismissed || !isActive || !isCurrent) return;
+    if (_dismissed || !isActive || (!isCurrent && !_scrollDismissing)) return;
     _dismissed = true;
     _detachGlobalPointer();
-    navigator?.maybePop();
+    if (isCurrent) {
+      navigator?.pop();
+    } else {
+      navigator?.removeRoute(this);
+    }
+  }
+
+  void _select(MxMenuOption<T> option) {
+    if (_dismissed || _scrollDismissing || !isCurrent) return;
+    _dismissed = true;
+    _detachGlobalPointer();
+    HapticFeedback.selectionClick();
+    navigator?.pop(option.value);
+    option.onTap?.call();
   }
 
   void _beginScrollDismiss(int? pointer) {
     if (_dismissed || _scrollDismissing || !isActive || !isCurrent) return;
     _scrollDismissing = true;
-    controller?.reverse();
+    // Keep the route active until the gesture ends. Reversing the route's
+    // own controller here would finalize it before Navigator has popped it.
+    final swipe = _swipeAnimation = AnimationController(
+      vsync: navigator!,
+      duration: reverseTransitionDuration,
+      value: _panelAnimation.value,
+    );
+    _panelAnimation.parent = swipe;
+    swipe.reverse();
     if (pointer == null) {
-      SchedulerBinding.instance.addPostFrameCallback((_) => _dismiss());
+      scheduleMicrotask(_dismiss);
       return;
     }
     _scrollDismissPointer = pointer;
@@ -225,6 +251,7 @@ class _MxPopoverRoute<T> extends PopupRoute<T> {
   @override
   void dispose() {
     _detachGlobalPointer();
+    _swipeAnimation?.dispose();
     super.dispose();
   }
 
@@ -254,6 +281,7 @@ class _MxPopoverRoute<T> extends PopupRoute<T> {
       maxWidth: maxWidth,
       itemHeight: itemHeight,
       itemPadding: itemPadding,
+      onSelect: _select,
       onSwipeDismiss: dismissOnScroll ? _beginScrollDismiss : null,
     );
 
@@ -265,9 +293,9 @@ class _MxPopoverRoute<T> extends PopupRoute<T> {
           origin: _origin,
         ),
         child: AnimatedBuilder(
-          animation: animation,
+          animation: _panelAnimation,
           builder: (context, child) {
-            final rawT = animation.value;
+            final rawT = _panelAnimation.value;
             final isReverse =
                 animation.status == AnimationStatus.reverse ||
                 animation.status == AnimationStatus.dismissed ||
@@ -289,7 +317,8 @@ class _MxPopoverRoute<T> extends PopupRoute<T> {
               final springT = _springCurve.transform(rawT.clamp(0.0, 1.0));
               scale = lerpDouble(0.26, 1.0, springT)!;
               offsetY =
-                  (_origin.openUp ? 6.0 : -6.0) * (1.0 - springT.clamp(0.0, 1.0));
+                  (_origin.openUp ? 6.0 : -6.0) *
+                  (1.0 - springT.clamp(0.0, 1.0));
               opacity = Curves.easeOutCubic.transform(
                 (rawT / 0.42).clamp(0.0, 1.0),
               );
@@ -342,19 +371,26 @@ class _MxPopoverLayoutDelegate extends SingleChildLayoutDelegate {
   @override
   Offset getPositionForChild(Size size, Size childSize) {
     final minX = padding.left + 12.0;
-    final maxX = math.max(minX, size.width - padding.right - childSize.width - 12.0);
+    final maxX = math.max(
+      minX,
+      size.width - padding.right - childSize.width - 12.0,
+    );
     final minY = padding.top + 12.0;
-    final maxY = math.max(minY, size.height - padding.bottom - childSize.height - 12.0);
+    final maxY = math.max(
+      minY,
+      size.height - padding.bottom - childSize.height - 12.0,
+    );
 
     final dx = (anchor.dx - childSize.width + 24.0).clamp(minX, maxX);
 
     final belowSpace = size.height - padding.bottom - 12.0 - (anchor.dy + 6.0);
     final aboveSpace = (anchor.dy - 6.0) - (padding.top + 12.0);
-    final openUp =
-        belowSpace < childSize.height && aboveSpace > belowSpace;
+    final openUp = belowSpace < childSize.height && aboveSpace > belowSpace;
     origin.openUp = openUp;
 
-    final rawY = openUp ? (anchor.dy - childSize.height - 6.0) : (anchor.dy + 6.0);
+    final rawY = openUp
+        ? (anchor.dy - childSize.height - 6.0)
+        : (anchor.dy + 6.0);
     final dy = rawY.clamp(minY, maxY);
 
     final ax = childSize.width > 0
@@ -461,6 +497,7 @@ class _RenderMxAnchorScaleTransform extends RenderProxyBox {
   void paint(PaintingContext context, Offset offset) {
     if (child == null) return;
     if (_scale == 1.0 && _offsetY == 0.0) {
+      layer = null;
       context.paintChild(child!, offset);
       return;
     }
@@ -556,6 +593,7 @@ class _MxPopoverPanel<T> extends StatefulWidget {
     required this.maxWidth,
     required this.itemHeight,
     required this.itemPadding,
+    required this.onSelect,
     this.onSwipeDismiss,
   });
 
@@ -565,6 +603,7 @@ class _MxPopoverPanel<T> extends StatefulWidget {
   final double maxWidth;
   final double itemHeight;
   final EdgeInsetsGeometry? itemPadding;
+  final ValueChanged<MxMenuOption<T>> onSelect;
   final ValueChanged<int?>? onSwipeDismiss;
 
   @override
@@ -770,13 +809,7 @@ class _MxPopoverPanelState<T> extends State<_MxPopoverPanel<T>> {
     return MxPopoverMenuItem(
       height: widget.itemHeight,
       child: InkWell(
-        onTap: option.enabled
-            ? () {
-                HapticFeedback.selectionClick();
-                Navigator.of(context).pop(option.value);
-                option.onTap?.call();
-              }
-            : null,
+        onTap: option.enabled ? () => widget.onSelect(option) : null,
         splashColor: colors.primary.withValues(alpha: 0.08),
         highlightColor: colors.primary.withValues(alpha: 0.06),
         child: Align(

@@ -103,3 +103,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    implementation("androidx.media3:media3-container:1.8.0")
+    implementation("androidx.media3:media3-muxer:1.8.0")
+}

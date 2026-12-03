@@ -60,6 +60,12 @@ class AudioController extends GetxController
         BlockConfigMixin,
         BlockMixin,
         AudioNormalizationMixin {
+  AudioController({Future<Player> Function(PlayerConfiguration)? createPlayer})
+    : _createPlayer =
+          createPlayer ??
+          ((configuration) => Player.create(configuration: configuration));
+
+  final Future<Player> Function(PlayerConfiguration) _createPlayer;
   late Int64 id;
   late Int64 oid;
   late List<Int64> subId;
@@ -71,7 +77,8 @@ class AudioController extends GetxController
 
   final audioItem = Rxn<DetailItem>();
 
-  bool _hasInit = false;
+  Future<void>? _initFuture;
+  int _mediaRequest = 0;
   @override
   Player? player;
   late int cacheAudioQa;
@@ -184,7 +191,7 @@ class AudioController extends GetxController
     final hasAudioUrl = audioUrl != null;
     if (hasAudioUrl) {
       _querySponsorBlock();
-      _onOpenMedia(
+      openMedia(
         audioUrl,
         ua: BrowserUa.pc,
         referer: HttpString.baseUrl,
@@ -332,11 +339,13 @@ class AudioController extends GetxController
 
   Future<bool> _queryPlayUrl() async {
     _querySponsorBlock();
+    final requestedOid = oid;
     final res = await AudioGrpc.audioPlayUrl(
       itemType: itemType,
       oid: oid,
       subId: subId,
     );
+    if (isClosed || requestedOid != oid) return false;
     if (res case Success(:final response)) {
       _onPlay(response);
       return true;
@@ -370,7 +379,7 @@ class AudioController extends GetxController
         }
         position.value = 0;
         final audio = audios.findTargetMedia((e) => e.id, cacheAudioQa);
-        _onOpenMedia(VideoUtils.getCdnUrl(audio.playUrls), volume: volume);
+        openMedia(VideoUtils.getCdnUrl(audio.playUrls), volume: volume);
       } else if (playInfo.hasPlayUrl()) {
         final playUrl = playInfo.playUrl;
         final durls = playUrl.durl;
@@ -379,51 +388,66 @@ class AudioController extends GetxController
         }
         final durl = durls.first;
         position.value = 0;
-        _onOpenMedia(VideoUtils.getCdnUrl(durl.playUrls), volume: volume);
+        openMedia(VideoUtils.getCdnUrl(durl.playUrls), volume: volume);
       }
     }
   }
 
-  Future<void> _onOpenMedia(
+  @protected
+  Future<void> openMedia(
     String url, {
     String ua = Constants.userAgentApp,
     String? referer,
     http_model.Volume? volume,
   }) async {
+    final request = ++_mediaRequest;
     await _initPlayerIfNeeded();
-    if (player == null) return;
+    final current = player;
+    if (current == null || isClosed || request != _mediaRequest) return;
     _lastPositionSecond = null;
-    player!.setMediaHeader(
+    current.setMediaHeader(
       userAgent: ua,
       // mpv cannot clear referer option
       headers: {'Referer': ?referer},
     );
-    await player!.open(
+    await current.open(
       Media(url, start: _start, extras: audioFilterExtras(volume)),
       play: false,
     );
-    await onPlay();
-    _start = null;
+    if (!isClosed && request == _mediaRequest) {
+      await onPlay();
+      if (request == _mediaRequest) _start = null;
+    }
   }
 
   PlayerStatus _playerStatus = .paused;
   void _updatePlaybackState({Duration? position, String? debugLabel}) {
+    final current = player;
+    if (current == null) return;
     videoPlayerServiceHandler?.onUpdateState(
       _playerStatus,
+      current.state.buffering,
       false,
-      false,
-      position: position ?? player!.state.position,
+      position: position ?? current.state.position,
       speed: speed,
       debugLabel: debugLabel,
     );
   }
 
   Future<void> _initPlayerIfNeeded() async {
-    if (_hasInit) return;
-    _hasInit = true;
-    assert(player == null, _subscriptions = null);
-    player = await Player.create(
-      configuration: PlayerConfiguration(
+    final pending = _initFuture ??= _initializePlayer();
+    try {
+      await pending;
+    } catch (_) {
+      if (identical(_initFuture, pending)) _initFuture = null;
+      rethrow;
+    }
+  }
+
+  Future<void> _initializePlayer() async {
+    assert(player == null && _subscriptions == null);
+    final created = await _createPlayer(
+      PlayerConfiguration(
         options: {
           if (Platform.isAndroid) 'ao': Pref.audioOutput,
           ...Pref.initBuffer(),
@@ -432,16 +456,25 @@ class AudioController extends GetxController
       ),
     );
     if (isClosed) {
-      player!.dispose();
-      player = null;
+      await created.dispose();
       return;
     }
     // >100% 的音量走 af 增益+限幅，避免直接放大 mpv volume 导致削波
-    await setVolumeCapped(
-      player,
-      PlatformUtils.isDesktop ? desktopVolume.value : Pref.playerVolume / 100,
-    );
-    final stream = player!.stream;
+    try {
+      await setVolumeCapped(
+        created,
+        PlatformUtils.isDesktop ? desktopVolume.value : Pref.playerVolume / 100,
+      );
+    } catch (_) {
+      await created.dispose();
+      rethrow;
+    }
+    if (isClosed) {
+      await created.dispose();
+      return;
+    }
+    player = created;
+    final stream = created.stream;
     _subscriptions = [
       stream.position.listen((position) {
         if (isDragging) return;

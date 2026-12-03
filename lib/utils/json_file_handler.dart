@@ -17,7 +17,7 @@ class JsonFileHandler extends ReportHandler {
       .then((raf) => raf.writeFrom(const []))
       .then(_flush);
 
-  JsonFileHandler._({
+  JsonFileHandler({
     this.enableDeviceParameters = true,
     this.enableApplicationParameters = true,
     this.enableStackTrace = true,
@@ -25,30 +25,6 @@ class JsonFileHandler extends ReportHandler {
     this.printLogs = false,
     this.handleWhenRejected = false,
   });
-
-  static Future<JsonFileHandler?> init({
-    bool enableDeviceParameters = true,
-    bool enableApplicationParameters = true,
-    bool enableStackTrace = true,
-    bool enableCustomParameters = true,
-    bool printLogs = false,
-    bool handleWhenRejected = false,
-  }) async {
-    try {
-      await _future;
-      return JsonFileHandler._(
-        enableDeviceParameters: enableDeviceParameters,
-        enableApplicationParameters: enableApplicationParameters,
-        enableStackTrace: enableStackTrace,
-        enableCustomParameters: enableCustomParameters,
-        printLogs: printLogs,
-        handleWhenRejected: handleWhenRejected,
-      );
-    } catch (e, s) {
-      logger.e('Init log file', error: e, stackTrace: s);
-      return null;
-    }
-  }
 
   static Future<RandomAccessFile> _flush(RandomAccessFile raf) => raf.flush();
 

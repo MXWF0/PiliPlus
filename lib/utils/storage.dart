@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:typed_data';
 
 import 'package:PiliPlus/models/model_owner.dart';
@@ -19,6 +20,7 @@ import 'package:PiliPlus/mx/config/default_settings.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:path/path.dart' as path;
+import 'package:synchronized/synchronized.dart';
 
 abstract final class GStorage {
   static late final Box<UserInfoData> userInfo;
@@ -113,23 +115,46 @@ abstract final class GStorage {
   static Future<void> importAllSettings(String data) =>
       importAllJsonSettings(jsonDecode(data));
 
-  static Future<List<void>> importAllJsonSettings(
-    Map<String, dynamic> map,
-  ) async {
-    final settings = readSettingsBox(map[setting.name], setting.name);
-    final videoSettings = readSettingsBox(map[video.name], video.name);
-    for (final key in localSettingsKeys) {
-      settings.remove(key);
-      if (setting.containsKey(key)) settings[key] = setting.get(key);
-    }
-    final result = await Future.wait([
-      setting.clear().then((_) => setting.putAll(settings)),
-      video.clear().then((_) => video.putAll(videoSettings)),
-    ]);
-    await _ensureReplyBox();
-    MxConfigBus.instance.notifyAll();
-    return result;
-  }
+  static final _settingsImport = Lock();
+
+  static Future<void> importAllJsonSettings(Object? data) =>
+      _settingsImport.synchronized(() async {
+        final map = readSettingsBox(data, '根对象');
+        final settings = readSettingsBox(map[setting.name], setting.name);
+        final videoSettings = readSettingsBox(map[video.name], video.name);
+        final oldSettings = setting.toMap();
+        final oldVideo = video.toMap();
+        for (final key in localSettingsKeys) {
+          settings.remove(key);
+          if (oldSettings.containsKey(key)) settings[key] = oldSettings[key];
+        }
+        try {
+          await setting.clear();
+          await setting.putAll(settings);
+          await video.clear();
+          await video.putAll(videoSettings);
+          await _ensureReplyBox();
+        } catch (_) {
+          for (final (box, snapshot) in [
+            (setting, oldSettings),
+            (video, oldVideo),
+          ]) {
+            try {
+              await box.clear();
+              await box.putAll(snapshot);
+            } catch (error, stack) {
+              developer.log(
+                '无法恢复设置盒 ${box.name}',
+                name: 'PiliPlus.Storage',
+                error: error,
+                stackTrace: stack,
+              );
+            }
+          }
+          rethrow;
+        }
+        MxConfigBus.instance.notifyAll();
+      });
 
   static void regAdapter() {
     Hive
@@ -145,6 +170,7 @@ abstract final class GStorage {
 
   static Future<List<void>> compact() {
     return Future.wait([
+      WatchStatsStore.instance.compact(),
       userInfo.compact(),
       historyWord.compact(),
       localCache.compact(),
@@ -170,8 +196,8 @@ abstract final class GStorage {
     ]);
   }
 
-  static Future<List<void>> clear() {
-    return Future.wait([
+  static Future<List<void>> clear() async {
+    final result = await Future.wait([
       WatchStatsStore.instance.clear(),
       userInfo.clear(),
       historyWord.clear(),
@@ -182,6 +208,8 @@ abstract final class GStorage {
       watchProgress.clear(),
       ?reply?.clear(),
     ]);
+    MxConfigBus.instance.notifyAll();
+    return result;
   }
 
   static int _intStrDescKeyComparator(dynamic k1, dynamic k2) {

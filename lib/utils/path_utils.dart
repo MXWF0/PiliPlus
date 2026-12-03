@@ -2,6 +2,7 @@ import 'dart:io' show Platform, Process;
 
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart';
 
 late final String tmpDirPath;
 
@@ -13,6 +14,14 @@ String get defDownloadPath =>
     path.join(appSupportDirPath, PathUtils.downloadDir);
 
 abstract final class PathUtils {
+  static Future<String>? _androidDownloadPath;
+  static Future<String> get androidDownloadPath =>
+      _androidDownloadPath ??= getExternalStorageDirectory().then(
+        (directory) => directory == null
+            ? defDownloadPath
+            : path.join(directory.path, downloadDir),
+      );
+
   static const videoNameType1 = '0.mp4';
   static const _fileExt = '.m4s';
   static const audioNameType2 = 'audio$_fileExt';

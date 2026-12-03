@@ -53,7 +53,11 @@ class _ThemeRevealState extends State<ThemeReveal>
       apply();
       return;
     }
-    final media = MediaQuery.of(context);
+    final media = MediaQuery.maybeOf(context);
+    if (media == null) {
+      apply();
+      return;
+    }
     final target = switch (mode) {
       .light => Brightness.light,
       .dark => Brightness.dark,
@@ -63,18 +67,36 @@ class _ThemeRevealState extends State<ThemeReveal>
       apply();
       return;
     }
-    final surface =
-        _surface.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+    final surface = _surface.currentContext?.findRenderObject();
+    if (surface is! RenderRepaintBoundary ||
+        !surface.attached ||
+        !surface.hasSize ||
+        surface.size.isEmpty) {
+      apply();
+      return;
+    }
     var needsPaint = false;
     assert(() {
       needsPaint = surface.debugNeedsPaint;
       return true;
     }());
-    if (!surface.hasSize || surface.size.isEmpty || needsPaint) {
+    if (needsPaint) {
       apply();
       return;
     }
-    final image = surface.toImageSync(pixelRatio: .75);
+    final ui.Image image;
+    try {
+      // Retain native detail up to the memory needed for a 4K snapshot.
+      final ratio = math.min(
+        media.devicePixelRatio,
+        math.sqrt((3840 * 2160) / (surface.size.width * surface.size.height)),
+      );
+      image = surface.toImageSync(pixelRatio: ratio);
+    } catch (error) {
+      debugPrint('Theme reveal snapshot: $error');
+      apply();
+      return;
+    }
     setState(() {
       _clear();
       _previous = image;

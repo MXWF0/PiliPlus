@@ -1,4 +1,6 @@
+import 'package:PiliPlus/mx/config/default_settings.dart';
 import 'package:PiliPlus/plugin/pl_player/models/bottom_control_type.dart';
+import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 
 enum FullscreenQuickAction {
@@ -11,6 +13,12 @@ enum FullscreenQuickAction {
 
   const FullscreenQuickAction(this.label);
   final String label;
+
+  bool supported({required bool desktop}) => switch (this) {
+    .rotateLeft || .rotateRight => desktop,
+    .background => !desktop,
+    _ => true,
+  };
 }
 
 const fullscreenLeftControls = [
@@ -72,13 +80,15 @@ class FullscreenPanelConfig<T extends Enum> {
   static FullscreenPanelConfig<BottomControlType> get bottom =>
       FullscreenPanelConfig.decode(
         [...fullscreenLeftControls, ...fullscreenRightControls],
-        Pref.fullscreenBottomControls,
+        Pref.fullscreenBottomControls ??
+            defaultSettings['setting'][SettingBoxKey.fullscreenBottomControls],
       );
 
   static FullscreenPanelConfig<FullscreenQuickAction> get quick =>
       FullscreenPanelConfig.decode(
         FullscreenQuickAction.values,
-        Pref.fullscreenQuickActions,
+        Pref.fullscreenQuickActions ??
+            defaultSettings['setting'][SettingBoxKey.fullscreenQuickActions],
       );
 
   final _entries = <T, bool>{};

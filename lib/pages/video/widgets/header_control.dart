@@ -703,15 +703,20 @@ class HeaderControlState extends State<HeaderControl>
                               final file = result.xFile;
                               final path = file.path;
                               final name = file.name;
+                              final data = await videoDetailCtr
+                                  .loadFileSubtitle(
+                                    path: path,
+                                    fileName: name,
+                                  );
+                              if (data == null || videoDetailCtr.isClosed) {
+                                return;
+                              }
                               final length = videoDetailCtr.subtitles.length;
-                              await videoDetailCtr.loadFileSubtitle(
-                                path: path,
-                                fileName: name,
-                              );
+                              videoDetailCtr.vttSubtitles[length] = data;
                               videoDetailCtr.subtitles.add(
                                 Subtitle(
                                   id: null,
-                                  lan: '',
+                                  lan: 'local',
                                   lanDoc: name.split('.').firstOrNull ?? name,
                                 ),
                               );

@@ -5,18 +5,20 @@ typedef DanmakuFilterSettings = ({bool merge, bool smart, bool featured});
 abstract final class DanmakuSmartFilter {
   static final _fullWidth = RegExp(r'[\uFF01-\uFF5E]');
   static final _separators = RegExp(r'[\s\p{P}\p{Z}]', unicode: true);
+  static final _whitespace = RegExp(r'\s');
   static final _laugh = RegExp(r'^([哈嘿呵])\1+$');
   static final _grass = RegExp(r'^草+$');
   static final _digits = RegExp(r'^23{3,}$');
 
   static String normalize(String input) {
-    final text = input
+    final widthNormalized = input
         .replaceAllMapped(
           _fullWidth,
           (match) => String.fromCharCode(match[0]!.codeUnitAt(0) - 0xfee0),
         )
-        .toLowerCase()
-        .replaceAll(_separators, '');
+        .toLowerCase();
+    final text = widthNormalized.replaceAll(_separators, '');
+    if (text.isEmpty) return widthNormalized.replaceAll(_whitespace, '');
     if (_laugh.hasMatch(text)) return text.substring(0, 2);
     if (_grass.hasMatch(text)) return '草';
     if (_digits.hasMatch(text)) return '2333';
@@ -83,7 +85,9 @@ abstract final class DanmakuSmartFilter {
           (anchor.count == 0 ? 1 : anchor.count) +
           (item.count == 0 ? 1 : item.count);
       if (smart &&
-          (item.weight > anchor.weight || item.likeCount > anchor.likeCount)) {
+          (item.weight > anchor.weight ||
+              (item.weight == anchor.weight &&
+                  item.likeCount > anchor.likeCount))) {
         anchor = item.deepCopy()..progress = anchor.progress;
         result[index] = anchor;
         copied.add(index);
@@ -93,5 +97,21 @@ abstract final class DanmakuSmartFilter {
       anchor.count = total;
     }
     return result;
+  }
+
+  static Map<int, List<DanmakuElem>> indexSmart(
+    (List<List<DanmakuElem>>, bool) input,
+  ) {
+    final (segments, featured) = input;
+    final index = <int, List<DanmakuElem>>{};
+    for (final element in fold(
+      segments.expand((segment) => segment),
+      smart: true,
+    )) {
+      if (!featured || isFeatured(element)) {
+        (index[element.progress ~/ 100] ??= []).add(element);
+      }
+    }
+    return index;
   }
 }

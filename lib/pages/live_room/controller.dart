@@ -8,6 +8,7 @@ import 'package:PiliPlus/common/widgets/flutter/text_field/controller.dart';
 import 'package:PiliPlus/http/constants.dart';
 import 'package:PiliPlus/http/live.dart';
 import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/mx/player/danmaku_variant_rules.dart';
 import 'package:PiliPlus/http/video.dart';
 import 'package:PiliPlus/models/common/super_chat_type.dart';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
@@ -141,13 +142,14 @@ class LiveRoomController extends GetxController
         audioSource: null,
         alternates: _backupLines,
         liveCheck: () async {
-          if (isClosed) return false;
+          if (isClosed) return null;
           final response = await LiveHttp.liveRoomInfo(
-            roomId: roomId,
+            roomId: currentRoom,
             qn: currentQn.value?.code,
             onlyAudio: onlyPlayAudio.value,
           );
-          return !isClosed && (response.dataOrNull?.liveStatus ?? 1) == 1;
+          if (isClosed || roomId != currentRoom) return null;
+          return (response.dataOrNull?.liveStatus ?? 1) == 1;
         },
       ),
       isLive: true,

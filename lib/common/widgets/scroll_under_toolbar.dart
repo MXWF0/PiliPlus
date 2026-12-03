@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/widgets/advanced_materials.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/mx/design/mx_progressive_app_bar.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 class ToolbarWallpaper extends InheritedWidget {
@@ -57,6 +58,8 @@ class ScrollUnderToolbar extends StatefulWidget {
     required this.toolbar,
     this.backdropGradient,
     this.keepBackdropAtTop = false,
+    this.animateOffset,
+    this.toolbarAtOffset,
   });
 
   final double extent;
@@ -67,6 +70,8 @@ class ScrollUnderToolbar extends StatefulWidget {
   final Widget toolbar;
   final LinearGradient? backdropGradient;
   final bool keepBackdropAtTop;
+  final Widget Function(Widget Function(double offset) builder)? animateOffset;
+  final Widget Function(double offset)? toolbarAtOffset;
 
   @override
   State<ScrollUnderToolbar> createState() => _ScrollUnderToolbarState();
@@ -77,11 +82,55 @@ class _ScrollUnderToolbarState extends State<ScrollUnderToolbar> {
 
   final _offsets = <int, double>{};
   final _overlapChanged = ValueNotifier(0);
+  late Listenable _headerChanges;
+  bool _overlapScheduled = false;
   ({int target, double position, double overlap})? _tapStart;
   double _visibleOverlap = 0;
 
   final _leadingExtents = <int, double>{};
   final _reportLeading = <int, ValueChanged<double>>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _bindHeaderChanges();
+  }
+
+  @override
+  void didUpdateWidget(covariant ScrollUnderToolbar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      _tapStart = null;
+      _visibleOverlap = 0;
+      _offsets.clear();
+      _leadingExtents.clear();
+    }
+    if (oldWidget.controller != widget.controller ||
+        oldWidget.keepBackdropAtTop != widget.keepBackdropAtTop) {
+      _bindHeaderChanges();
+    }
+  }
+
+  void _bindHeaderChanges() {
+    _headerChanges = Listenable.merge([
+      widget.controller,
+      if (widget.keepBackdropAtTop) widget.controller.animation,
+      _overlapChanged,
+    ]);
+  }
+
+  void _notifyOverlap() {
+    if (SchedulerBinding.instance.schedulerPhase !=
+        SchedulerPhase.persistentCallbacks) {
+      _overlapChanged.value++;
+    } else if (!_overlapScheduled) {
+      _overlapScheduled = true;
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        _overlapScheduled = false;
+        if (mounted) _overlapChanged.value++;
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -152,6 +201,101 @@ class _ScrollUnderToolbarState extends State<ScrollUnderToolbar> {
               : .72
         : .35;
 
+    Widget header(double offset) {
+      final visibleHeight = (extent - offset).clamp(0.0, extent);
+      return SizedBox(
+        width: double.infinity,
+        height: visibleHeight,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            AnimatedBuilder(
+              animation: _headerChanges,
+              builder: (context, _) {
+                if (visibleHeight == 0) return const SizedBox.shrink();
+                final progress = enabled
+                    ? (keepBackdropAtTop
+                          ? _homeOverlap()
+                          : _overlapAt(widget.controller.index))
+                    : 0.0;
+                if (progress == 0 && !keepBackdropAtTop) {
+                  return ColoredBox(color: backing);
+                }
+                final tintProgress = keepBackdropAtTop
+                    ? lerpDouble(restingTint, 1, progress)!
+                    : progress;
+                // Keep the home filter mounted, but leave the first row
+                // clear until the list scrolls under the toolbar.
+                final useBlur = canBlur && (keepBackdropAtTop || progress > 0);
+                final overflow = keepBackdropAtTop
+                    ? feather * progress
+                    : feather;
+                final fade = keepBackdropAtTop
+                    ? lerpDouble(12, feather, progress)!
+                    : 0.0;
+                final backdropHeight = visibleHeight + overflow;
+                final gradient = widget.backdropGradient;
+                final overlay = keepBackdropAtTop
+                    ? _homeBackdrop(
+                        scheme,
+                        (1 - fade / backdropHeight).clamp(0.0, 1.0),
+                        tintProgress,
+                        enabled,
+                      )
+                    : gradient == null
+                    ? MxProgressiveBlurBackdrop.buildTopScrimOverlay(
+                        surface: scheme.surface,
+                        brightness: scheme.brightness,
+                        progress: tintProgress,
+                        glass: enabled,
+                        wallpaper: wallpaper,
+                        backing: backing,
+                      )
+                    : DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: gradient.begin,
+                            end: gradient.end,
+                            stops: gradient.stops,
+                            colors: [
+                              for (final color in gradient.colors)
+                                Color.lerp(backing, color, tintProgress)!,
+                            ],
+                          ),
+                        ),
+                        child: const SizedBox.expand(),
+                      );
+                return IgnorePointer(
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        bottom: -overflow,
+                        child: useBlur
+                            ? MxContinuousBlurStack(
+                                featherExtent: fade,
+                                progress: keepBackdropAtTop ? 1 : progress,
+                                overlay: overlay,
+                              )
+                            : overlay,
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+            Material(
+              type: MaterialType.transparency,
+              child: widget.toolbarAtOffset?.call(offset) ?? widget.toolbar,
+            ),
+          ],
+        ),
+      );
+    }
+
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -166,95 +310,7 @@ class _ScrollUnderToolbarState extends State<ScrollUnderToolbar> {
           top: 0,
           left: 0,
           right: 0,
-          height: extent,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              AnimatedBuilder(
-                animation: Listenable.merge([
-                  widget.controller,
-                  if (keepBackdropAtTop) widget.controller.animation,
-                  _overlapChanged,
-                ]),
-                builder: (context, _) {
-                  final progress = enabled && extent > 0
-                      ? (keepBackdropAtTop
-                            ? _homeOverlap()
-                            : _overlapAt(widget.controller.index))
-                      : 0.0;
-                  if (progress == 0 && !keepBackdropAtTop) {
-                    return ColoredBox(color: backing);
-                  }
-                  final tintProgress = keepBackdropAtTop
-                      ? lerpDouble(restingTint, 1, progress)!
-                      : progress;
-                  // Keep the home filter mounted, but leave the first row
-                  // clear until the list scrolls under the toolbar.
-                  final useBlur =
-                      canBlur && (keepBackdropAtTop || progress > 0);
-                  final overflow = keepBackdropAtTop
-                      ? feather * progress
-                      : feather;
-                  final fade = keepBackdropAtTop
-                      ? lerpDouble(12, feather, progress)!
-                      : 0.0;
-                  final backdropHeight = extent + overflow;
-                  final gradient = widget.backdropGradient;
-                  final overlay = keepBackdropAtTop
-                      ? _homeBackdrop(
-                          scheme,
-                          (1 - fade / backdropHeight).clamp(0.0, 1.0),
-                          tintProgress,
-                          enabled,
-                        )
-                      : gradient == null
-                      ? MxProgressiveBlurBackdrop.buildTopScrimOverlay(
-                          surface: scheme.surface,
-                          brightness: scheme.brightness,
-                          progress: tintProgress,
-                          glass: enabled,
-                          wallpaper: wallpaper,
-                          backing: backing,
-                        )
-                      : DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: gradient.begin,
-                              end: gradient.end,
-                              stops: gradient.stops,
-                              colors: [
-                                for (final color in gradient.colors)
-                                  Color.lerp(backing, color, tintProgress)!,
-                              ],
-                            ),
-                          ),
-                          child: const SizedBox.expand(),
-                        );
-                  return IgnorePointer(
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Positioned(
-                          top: 0,
-                          left: 0,
-                          right: 0,
-                          bottom: -overflow,
-                          child: useBlur
-                              ? MxContinuousBlurStack(
-                                  featherExtent: fade,
-                                  progress: keepBackdropAtTop ? 1 : progress,
-                                  overlay: overlay,
-                                )
-                              : overlay,
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-              Material(type: MaterialType.transparency, child: widget.toolbar),
-            ],
-          ),
+          child: widget.animateOffset?.call(header) ?? header(0),
         ),
       ],
     );
@@ -317,32 +373,38 @@ class _ScrollUnderToolbarState extends State<ScrollUnderToolbar> {
       final progress = (16 * overlap / fadeDist).ceil() / 16.0;
       if (progress == (_offsets[index] ?? 0)) return;
       _offsets[index] = progress;
-      _overlapChanged.value++;
+      _notifyOverlap();
     }
 
-    return Padding(
-      padding: EdgeInsets.only(top: widget.extent - inset),
-      child: ToolbarScrollInset(
-        extent: inset,
-        onLeadingExtent: _reportLeading.putIfAbsent(
-          index,
-          () =>
-              (extent) => _leadingExtents[index] = extent,
-        ),
-        child: NotificationListener<ScrollMetricsNotification>(
+    final content = ToolbarScrollInset(
+      extent: inset,
+      onLeadingExtent: _reportLeading.putIfAbsent(
+        index,
+        () =>
+            (extent) => _leadingExtents[index] = extent,
+      ),
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (notification) {
+          report(notification.metrics, notification.depth);
+          return false;
+        },
+        child: NotificationListener<ScrollNotification>(
           onNotification: (notification) {
             report(notification.metrics, notification.depth);
             return false;
           },
-          child: NotificationListener<ScrollNotification>(
-            onNotification: (notification) {
-              report(notification.metrics, notification.depth);
-              return false;
-            },
-            child: page,
-          ),
+          child: page,
         ),
       ),
     );
+    if (inset > 0) return content;
+    // Pages without a scrollable leading inset start below the visible header.
+    Widget pad(double offset) => Padding(
+      padding: EdgeInsets.only(
+        top: (widget.extent - offset).clamp(0, widget.extent),
+      ),
+      child: content,
+    );
+    return widget.animateOffset?.call(pad) ?? pad(0);
   }
 }

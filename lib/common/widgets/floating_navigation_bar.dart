@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:PiliPlus/common/widgets/advanced_materials.dart';
@@ -21,11 +22,10 @@ const _kNavigationShape = RoundedSuperellipseBorder(
 );
 
 /// ref [NavigationBar]
-class FloatingNavigationBar extends StatelessWidget {
+class FloatingNavigationBar extends StatefulWidget {
   static const surfaceShape = _kNavigationShape;
 
-  // ignore: prefer_const_constructors_in_immutables
-  FloatingNavigationBar({
+  const FloatingNavigationBar({
     super.key,
     this.animationDuration = const Duration(milliseconds: 280),
     this.selectedIndex = 0,
@@ -61,11 +61,18 @@ class FloatingNavigationBar extends StatelessWidget {
   final EdgeInsetsGeometry? labelPadding;
   final double bottomPadding;
 
-  VoidCallback _handleTap(int index) {
-    return onDestinationSelected != null
-        ? () => onDestinationSelected!(index)
-        : () {};
-  }
+  @override
+  State<FloatingNavigationBar> createState() => _FloatingNavigationBarState();
+}
+
+class _FloatingNavigationBarState extends State<FloatingNavigationBar> {
+  final _tapCallbacks = <int, VoidCallback>{};
+
+  VoidCallback _handleTap(int index) => _tapCallbacks.putIfAbsent(
+    index,
+    () =>
+        () => widget.onDestinationSelected?.call(index),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -75,126 +82,135 @@ class FloatingNavigationBar extends StatelessWidget {
 
     final navigationBarTheme = NavigationBarTheme.of(context);
     final effectiveLabelBehavior =
-        labelBehavior ??
+        widget.labelBehavior ??
         navigationBarTheme.labelBehavior ??
         defaults.labelBehavior!;
 
     final padding = MediaQuery.viewPaddingOf(context);
     final barElevation =
-        elevation ?? navigationBarTheme.elevation ?? (glass ? 10.0 : 0.0);
+        widget.elevation ??
+        navigationBarTheme.elevation ??
+        (glass ? 10.0 : 0.0);
 
-    return Padding(
-      padding: .fromLTRB(
-        padding.left,
-        0,
-        padding.right,
-        bottomPadding + padding.bottom,
-      ),
-      child: SizedBox(
-        height: _kNavigationHeight,
-        width: destinations.length * _kIndicatorWidth,
-        child: SurfaceMaterial(
-          kind: SurfaceMaterialKind.navigationBar,
-          material: Material(
-            color: ElevationOverlay.applySurfaceTint(
-              backgroundColor ??
-                  navigationBarTheme.backgroundColor ??
-                  defaults.backgroundColor!,
-              surfaceTintColor ??
-                  navigationBarTheme.surfaceTintColor ??
-                  defaults.surfaceTintColor,
-              elevation ??
-                  navigationBarTheme.elevation ??
-                  (glass ? 10.0 : defaults.elevation!),
-            ),
-            elevation: barElevation,
-            shadowColor:
-                shadowColor ??
-                navigationBarTheme.shadowColor ??
-                (glass
-                    ? colors.shadow.withValues(
-                        alpha: colors.isDark ? .48 : .20,
-                      )
-                    : defaults.shadowColor),
-            shape: RoundedSuperellipseBorder(
-              side: glass ? BorderSide.none : defaults.borderSide,
-              borderRadius: _kBorderRadius,
-            ),
-            child: Padding(
-              padding: _kIndicatorPadding,
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final count = destinations.length;
-                  final direction = Directionality.of(context);
-                  final reduceMotion = MediaQuery.disableAnimationsOf(context);
-                  final itemWidth = constraints.maxWidth / count;
-                  final indicatorWidth = itemWidth < _kIndicatorWidth
-                      ? itemWidth
-                      : _kIndicatorWidth;
-                  final physicalIndex = direction == TextDirection.ltr
-                      ? selectedIndex
-                      : count - 1 - selectedIndex;
-                  final target =
-                      physicalIndex * itemWidth +
-                      (itemWidth - indicatorWidth) / 2;
-                  return Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: _ElasticNavigationIndicator(
-                            // Layout changes snap to the new geometry.
-                            key: ValueKey((
-                              constraints.maxWidth,
-                              count,
-                              direction,
-                              reduceMotion,
-                            )),
-                            target: Rect.fromLTWH(
-                              target,
-                              0,
-                              indicatorWidth,
-                              _kIndicatorHeight,
+    return LayoutBuilder(
+      builder: (context, available) => Padding(
+        padding: .fromLTRB(
+          padding.left,
+          0,
+          padding.right,
+          widget.bottomPadding + padding.bottom,
+        ),
+        child: SizedBox(
+          height: _kNavigationHeight,
+          width: math.min(
+            widget.destinations.length * _kIndicatorWidth,
+            math.max(0, available.maxWidth - padding.horizontal),
+          ),
+          child: SurfaceMaterial(
+            kind: SurfaceMaterialKind.navigationBar,
+            material: Material(
+              color: ElevationOverlay.applySurfaceTint(
+                widget.backgroundColor ??
+                    navigationBarTheme.backgroundColor ??
+                    defaults.backgroundColor!,
+                widget.surfaceTintColor ??
+                    navigationBarTheme.surfaceTintColor ??
+                    defaults.surfaceTintColor,
+                widget.elevation ??
+                    navigationBarTheme.elevation ??
+                    (glass ? 10.0 : defaults.elevation!),
+              ),
+              elevation: barElevation,
+              shadowColor:
+                  widget.shadowColor ??
+                  navigationBarTheme.shadowColor ??
+                  (glass
+                      ? colors.shadow.withValues(
+                          alpha: colors.isDark ? .48 : .20,
+                        )
+                      : defaults.shadowColor),
+              shape: RoundedSuperellipseBorder(
+                side: glass ? BorderSide.none : defaults.borderSide,
+                borderRadius: _kBorderRadius,
+              ),
+              child: Padding(
+                padding: _kIndicatorPadding,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final count = widget.destinations.length;
+                    final direction = Directionality.of(context);
+                    final reduceMotion = MediaQuery.disableAnimationsOf(
+                      context,
+                    );
+                    final itemWidth = constraints.maxWidth / count;
+                    final indicatorWidth = itemWidth < _kIndicatorWidth
+                        ? itemWidth
+                        : _kIndicatorWidth;
+                    final physicalIndex = direction == TextDirection.ltr
+                        ? widget.selectedIndex
+                        : count - 1 - widget.selectedIndex;
+                    final target =
+                        physicalIndex * itemWidth +
+                        (itemWidth - indicatorWidth) / 2;
+                    return Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: _ElasticNavigationIndicator(
+                              // Layout changes snap to the new geometry.
+                              key: ValueKey((
+                                constraints.maxWidth,
+                                count,
+                                direction,
+                                reduceMotion,
+                              )),
+                              target: Rect.fromLTWH(
+                                target,
+                                0,
+                                indicatorWidth,
+                                _kIndicatorHeight,
+                              ),
+                              duration: reduceMotion
+                                  ? Duration.zero
+                                  : widget.animationDuration,
+                              color:
+                                  widget.indicatorColor ??
+                                  navigationBarTheme.indicatorColor ??
+                                  defaults.indicatorColor!,
+                              borderSide: defaults.indicatorBorderSide,
+                              shadows: defaults.indicatorShadows,
                             ),
-                            duration: reduceMotion
-                                ? Duration.zero
-                                : animationDuration,
-                            color:
-                                indicatorColor ??
-                                navigationBarTheme.indicatorColor ??
-                                defaults.indicatorColor!,
-                            borderSide: defaults.indicatorBorderSide,
-                            shadows: defaults.indicatorShadows,
                           ),
                         ),
-                      ),
-                      Row(
-                        crossAxisAlignment: .stretch,
-                        children: <Widget>[
-                          for (int i = 0; i < count; i++)
-                            Expanded(
-                              child: _NavigationDestinationInfo(
-                                index: i,
-                                selectedIndex: selectedIndex,
-                                totalNumberOfDestinations: destinations.length,
-                                selectedAnimation: i == selectedIndex
-                                    ? kAlwaysCompleteAnimation
-                                    : kAlwaysDismissedAnimation,
-                                labelBehavior: effectiveLabelBehavior,
-                                indicatorColor: indicatorColor,
-                                indicatorShape: indicatorShape,
-                                overlayColor: overlayColor,
-                                onTap: _handleTap(i),
-                                labelTextStyle: labelTextStyle,
-                                labelPadding: labelPadding,
-                                child: destinations[i],
+                        Row(
+                          crossAxisAlignment: .stretch,
+                          children: <Widget>[
+                            for (int i = 0; i < count; i++)
+                              Expanded(
+                                child: _NavigationDestinationInfo(
+                                  index: i,
+                                  totalNumberOfDestinations:
+                                      widget.destinations.length,
+                                  selectedAnimation: i == widget.selectedIndex
+                                      ? kAlwaysCompleteAnimation
+                                      : kAlwaysDismissedAnimation,
+                                  labelBehavior: effectiveLabelBehavior,
+                                  indicatorColor: widget.indicatorColor,
+                                  indicatorShape: widget.indicatorShape,
+                                  overlayColor: widget.overlayColor,
+                                  onTap: _handleTap(i),
+                                  labelTextStyle: widget.labelTextStyle,
+                                  labelPadding: widget.labelPadding,
+                                  child: widget.destinations[i],
+                                ),
                               ),
-                            ),
-                        ],
-                      ),
-                    ],
-                  );
-                },
+                          ],
+                        ),
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -416,7 +432,12 @@ class FloatingNavigationDestination extends StatelessWidget {
               padding: labelPadding,
               child: MediaQuery.withClampedTextScaling(
                 maxScaleFactor: _kMaxLabelTextScaleFactor,
-                child: Text(label, style: textStyle),
+                child: Text(
+                  label,
+                  style: textStyle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             );
           },
@@ -480,7 +501,6 @@ class _NavigationDestinationBuilderState
 class _NavigationDestinationInfo extends InheritedWidget {
   const _NavigationDestinationInfo({
     required this.index,
-    required this.selectedIndex,
     required this.totalNumberOfDestinations,
     required this.selectedAnimation,
     required this.labelBehavior,
@@ -494,8 +514,6 @@ class _NavigationDestinationInfo extends InheritedWidget {
   });
 
   final int index;
-
-  final int selectedIndex;
 
   final int totalNumberOfDestinations;
 
@@ -532,6 +550,8 @@ class _NavigationDestinationInfo extends InheritedWidget {
         totalNumberOfDestinations != oldWidget.totalNumberOfDestinations ||
         selectedAnimation != oldWidget.selectedAnimation ||
         labelBehavior != oldWidget.labelBehavior ||
+        labelTextStyle != oldWidget.labelTextStyle ||
+        labelPadding != oldWidget.labelPadding ||
         onTap != oldWidget.onTap;
   }
 }
@@ -740,9 +760,24 @@ class _CurvedAnimationBuilderState extends State<_CurvedAnimationBuilder> {
   @override
   void initState() {
     super.initState();
+    _bindAnimation();
+  }
+
+  void _bindAnimation() {
     _animationDirection = widget.animation.status;
-    _updateStatus(widget.animation.status);
+    _preservedDirection = widget.animation.isAnimating
+        ? _animationDirection
+        : null;
     widget.animation.addStatusListener(_updateStatus);
+  }
+
+  @override
+  void didUpdateWidget(covariant _CurvedAnimationBuilder oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.animation != widget.animation) {
+      oldWidget.animation.removeStatusListener(_updateStatus);
+      _bindAnimation();
+    }
   }
 
   @override
@@ -752,24 +787,14 @@ class _CurvedAnimationBuilderState extends State<_CurvedAnimationBuilder> {
   }
 
   void _updateStatus(AnimationStatus status) {
-    if (_animationDirection != status) {
-      setState(() {
-        _animationDirection = status;
-      });
+    final direction = status.isAnimating ? _preservedDirection ?? status : null;
+    if (_animationDirection == status && _preservedDirection == direction) {
+      return;
     }
-    switch (status) {
-      case AnimationStatus.forward || AnimationStatus.reverse
-          when _preservedDirection != null:
-        break;
-      case AnimationStatus.forward || AnimationStatus.reverse:
-        setState(() {
-          _preservedDirection = status;
-        });
-      case AnimationStatus.completed || AnimationStatus.dismissed:
-        setState(() {
-          _preservedDirection = null;
-        });
-    }
+    setState(() {
+      _animationDirection = status;
+      _preservedDirection = direction;
+    });
   }
 
   @override

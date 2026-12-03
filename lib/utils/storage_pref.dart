@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:PiliPlus/mx/display/display_options.dart';
 import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recognizer.dart'
     show deviceTouchSlop;
 import 'package:PiliPlus/common/widgets/pair.dart';
@@ -13,6 +14,7 @@ import 'package:PiliPlus/models/common/member/tab_type.dart';
 import 'package:PiliPlus/models/common/mine_tab_type.dart';
 import 'package:PiliPlus/models/common/msg/msg_unread_type.dart';
 import 'package:PiliPlus/models/common/nav_bar_config.dart';
+import 'package:PiliPlus/models/common/home_video_menu_action.dart';
 import 'package:PiliPlus/models/common/rcmd_source.dart';
 import 'package:PiliPlus/models/common/reply/reply_sort_type.dart';
 import 'package:PiliPlus/models/common/sponsor_block/segment_type.dart';
@@ -299,6 +301,14 @@ abstract final class Pref {
   static bool get appRcmd =>
       _setting.get(SettingBoxKey.appRcmd, defaultValue: true);
 
+  static Set<HomeVideoMenuAction> get homeVideoMenuActions {
+    final saved = _setting.get(SettingBoxKey.homeVideoMenuActions) as List?;
+    return {
+      for (final action in HomeVideoMenuAction.values)
+        if (saved == null || saved.contains(action.name)) action,
+    };
+  }
+
   /// 首页推荐来源。新键优先，旧版本只存了 [appRcmd] 布尔值，按原语义映射。
   static RcmdSource get rcmdSource {
     final index = _setting.get(
@@ -543,6 +553,18 @@ abstract final class Pref {
 
   static bool get preInitPlayer =>
       _setting.get(SettingBoxKey.preInitPlayer, defaultValue: false);
+  static bool get nextEpisodePrefetch =>
+      _setting.get(SettingBoxKey.nextEpisodePrefetch, defaultValue: false);
+  static bool get adaptiveVideoRefresh =>
+      _setting.get(SettingBoxKey.adaptiveVideoRefresh, defaultValue: true);
+  static List<String> get danmakuVariantRules => (_setting.get(
+    SettingBoxKey.danmakuVariantRules,
+    defaultValue: const <String>[],
+  ) as List).cast<String>();
+  static bool get autoLiveCatchUp =>
+      _setting.get(SettingBoxKey.autoLiveCatchUp, defaultValue: false);
+  static HdrPreset get hdrPreset =>
+      HdrPreset.values[_setting.get(SettingBoxKey.hdrPreset, defaultValue: 0)];
 
   static bool get mainTabBarView =>
       _setting.get(SettingBoxKey.mainTabBarView, defaultValue: false);

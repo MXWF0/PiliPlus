@@ -29,8 +29,11 @@ import 'package:PiliPlus/mx/config/config_bus.dart';
 import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/mx/download/offline_episode_panel.dart';
 import 'package:PiliPlus/mx/player/dual_subtitle.dart';
+import 'package:PiliPlus/mx/player/danmaku_variant_rules.dart';
+import 'package:PiliPlus/mx/player/android_pip.dart';
 import 'package:PiliPlus/mx/player/fullscreen_panel.dart';
 import 'package:PiliPlus/mx/player/fullscreen_panel_config.dart';
+import 'package:PiliPlus/mx/player/playback_frame_hold.dart';
 import 'package:PiliPlus/mx/player/subtitle_panel.dart';
 import 'package:PiliPlus/pages/common/common_intro_controller.dart';
 import 'package:PiliPlus/pages/danmaku/danmaku_model.dart';
@@ -59,6 +62,7 @@ import 'package:PiliPlus/plugin/pl_player/widgets/mpv_convert_webp.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/play_pause_btn.dart';
 import 'package:PiliPlus/plugin/pl_player/widgets/player_hint_surface.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
+import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/cache_manager.dart';
 import 'package:PiliPlus/utils/connectivity_utils.dart';
 import 'package:PiliPlus/utils/desktop/window_controller.dart';
@@ -67,7 +71,6 @@ import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/image_utils.dart';
-import 'package:PiliPlus/utils/ios/pip_helper.dart';
 import 'package:PiliPlus/utils/mobile_observer.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -329,7 +332,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Keep playing in the PiP window.
-    if (Platform.isIOS && IOSPipHelper.isActive) return;
+    if (plPlayerController.isPipMode) return;
     if (!plPlayerController.continuePlayInBackground.value) {
       if (const <AppLifecycleState>[.paused, .detached].contains(state)) {
         final player = plPlayerController.videoPlayerController;
@@ -380,6 +383,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     _brightnessListener?.cancel();
     _controlsListener?.cancel();
     _animationController.dispose();
+    _subtitleOccupied.dispose();
     _localTransformationController.dispose();
     _removeDmAction();
     if (PlatformUtils.isMobile) {
@@ -1285,6 +1289,19 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
     }
   }
 
+  final _subtitleOccupied = ValueNotifier(0.0);
+
+  double get _subtitleLift {
+    final subtitle = plPlayerController.subtitleConfig.value;
+    final hasVtt =
+        (widget.videoDetailController?.vttSubtitlesIndex.value ?? 0) != 0;
+    return !plPlayerController.enableDragSubtitle &&
+            hasVtt &&
+            subtitle.padding.bottom < 70
+        ? 70 - subtitle.padding.bottom
+        : 0;
+  }
+
   @override
   Widget build(BuildContext context) {
     MxConfigScope.watch(context, .player);
@@ -1309,7 +1326,22 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         _videoWidget,
 
         if (widget.danmuWidget case final danmaku?)
-          Positioned.fill(top: 4, child: danmaku),
+          AnimatedBuilder(
+            animation: Listenable.merge([
+              _subtitleOccupied,
+              _animationController,
+            ]),
+            child: danmaku,
+            builder: (_, child) {
+              final occupied = isLive ? 0.0 : _subtitleOccupied.value;
+              final bottom = occupied == 0
+                  ? 0.0
+                  : (occupied + _subtitleLift * _animationController.value)
+                        .clamp(0.0, math.max(0.0, maxHeight - 4))
+                        .toDouble();
+              return Positioned.fill(top: 4, bottom: bottom, child: child!);
+            },
+          ),
 
         if (!isLive && widget.listeningArtwork == null)
           Positioned.fill(
@@ -1320,32 +1352,19 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                 final draggable = plPlayerController.enableDragSubtitle;
                 final secondary =
                     widget.videoDetailController?.secondarySubtitle.value;
-                final subtitles = secondary == null
-                    ? SubtitleView(
-                        controller: videoController,
-                        key: ObjectKey(videoController.player),
-                        configuration: config,
-                        enableDragSubtitle: draggable,
-                        onUpdatePadding: plPlayerController.onUpdatePadding,
-                      )
-                    : DualSubtitleOverlay(
-                        key: ObjectKey(videoController.player),
-                        player: videoController.player,
-                        timeline: secondary,
-                        configuration: config,
-                        delay: Pref.subtitleDelay,
-                        secondaryAbove: Pref.subtitleSecondaryAbove,
-                        onUpdatePadding: draggable
-                            ? plPlayerController.onUpdatePadding
-                            : null,
-                      );
-                final hasVtt =
-                    (widget.videoDetailController?.vttSubtitlesIndex.value ??
-                        0) !=
-                    0;
-                final lift = !draggable && hasVtt && config.padding.bottom < 70
-                    ? 70 - config.padding.bottom
-                    : 0.0;
+                final subtitles = DualSubtitleOverlay(
+                  key: ObjectKey(videoController.player),
+                  player: videoController.player,
+                  timeline: secondary,
+                  configuration: config,
+                  delay: Pref.subtitleDelay,
+                  secondaryAbove: Pref.subtitleSecondaryAbove,
+                  onUpdatePadding: draggable
+                      ? plPlayerController.onUpdatePadding
+                      : null,
+                  onOccupied: (height) => _subtitleOccupied.value = height,
+                );
+                final lift = _subtitleLift;
                 // Move just the subtitle layer using the same progress as the
                 // controls, leaving the saved padding and text layout intact.
                 return AnimatedBuilder(
@@ -1978,7 +1997,12 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         ),
       );
     }
-    return child;
+    return Listener(
+      onPointerDown: (_) => plPlayerController.noteDisplayInteraction(),
+      onPointerMove: (_) => plPlayerController.noteDisplayInteraction(),
+      onPointerSignal: (_) => plPlayerController.noteDisplayInteraction(),
+      child: child,
+    );
   }
 
   Widget get _videoWidget {
@@ -2022,17 +2046,25 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                     Obx(
                       () {
                         final videoFit = plPlayerController.videoFit.value;
+                        final surface = PlaybackFrameSurface(
+                          hold: plPlayerController.frameHold,
+                          aspectRatio: videoFit.aspectRatio,
+                          child: SimpleVideo(
+                            controller: plPlayerController.videoController!,
+                            fill: widget.fill,
+                            aspectRatio: videoFit.aspectRatio,
+                          ),
+                        );
                         return Transform.flip(
                           flipX: plPlayerController.flipX.value,
                           flipY: plPlayerController.flipY.value,
                           child: FittedBox(
                             fit: videoFit.boxFit,
                             alignment: widget.alignment,
-                            child: SimpleVideo(
-                              controller: plPlayerController.videoController!,
-                              fill: widget.fill,
-                              aspectRatio: videoFit.aspectRatio,
-                            ),
+                            child:
+                                Platform.isAndroid && DeviceUtils.sdkInt >= 26
+                                ? AndroidPipVideoBounds(child: surface)
+                                : surface,
                           ),
                         );
                       },
@@ -2244,9 +2276,14 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       return const SizedBox.shrink();
     }
 
-    final seekOffset = _getValidOffset(item.content.text);
+    final seekOffset = plPlayerController.isLive
+        ? null
+        : _getValidOffset(item.content.text);
+    final allowVariantBlock = !item.content.selfSend;
 
-    final overlayWidth = _actionItemWidth * (seekOffset == null ? 3 : 4);
+    final overlayWidth =
+        _actionItemWidth *
+        (3 + (seekOffset == null ? 0 : 1) + (allowVariantBlock ? 1 : 0));
 
     final top = dy + item.height + _triangleHeight + 2;
 
@@ -2275,122 +2312,142 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         child: Row(
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: switch (extra) {
-            null => throw UnimplementedError(),
-            VideoDanmaku() => [
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  _dmActionItem(
-                    extra.isLike
-                        ? const Icon(
-                            size: 20,
-                            CustomIcons.player_dm_tip_like_solid,
-                            color: Colors.white,
-                          )
-                        : const Icon(
-                            size: 20,
-                            CustomIcons.player_dm_tip_like,
-                            color: Colors.white,
-                          ),
-                    onTap: () => HeaderControl.likeDanmaku(
-                      extra,
-                      plPlayerController.cid!,
-                    ),
-                  ),
-                  if (extra.like > 0)
-                    Positioned(
-                      left: _actionItemWidth - 10.5,
-                      top: 0,
-                      child: Text(
-                        extra.like.toString(),
-                        style: const TextStyle(
-                          fontSize: 10.5,
-                          color: Colors.white,
-                        ),
+          children: [
+            ...switch (extra) {
+              null => throw UnimplementedError(),
+              VideoDanmaku() => [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    _dmActionItem(
+                      extra.isLike
+                          ? const Icon(
+                              size: 20,
+                              CustomIcons.player_dm_tip_like_solid,
+                              color: Colors.white,
+                            )
+                          : const Icon(
+                              size: 20,
+                              CustomIcons.player_dm_tip_like,
+                              color: Colors.white,
+                            ),
+                      onTap: () => HeaderControl.likeDanmaku(
+                        extra,
+                        plPlayerController.cid!,
                       ),
                     ),
-                ],
-              ),
-
-              _dmActionItem(
-                const Icon(
-                  size: 19,
-                  CustomIcons.player_dm_tip_copy,
-                  color: Colors.white,
+                    if (extra.like > 0)
+                      Positioned(
+                        left: _actionItemWidth - 10.5,
+                        top: 0,
+                        child: Text(
+                          extra.like.toString(),
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-                onTap: () => Utils.copyText(item.content.text),
-              ),
-              if (item.content.selfSend)
+
+                _dmActionItem(
+                  const Icon(
+                    size: 19,
+                    CustomIcons.player_dm_tip_copy,
+                    color: Colors.white,
+                  ),
+                  onTap: () => Utils.copyText(item.content.text),
+                ),
+                if (item.content.selfSend)
+                  _dmActionItem(
+                    const Icon(
+                      size: 20,
+                      CustomIcons.player_dm_tip_recall,
+                      color: Colors.white,
+                    ),
+                    onTap: () => HeaderControl.deleteDanmaku(
+                      extra.id,
+                      plPlayerController.cid!,
+                    ),
+                  )
+                else
+                  _dmActionItem(
+                    const Icon(
+                      size: 20,
+                      CustomIcons.player_dm_tip_back,
+                      color: Colors.white,
+                    ),
+                    onTap: () => HeaderControl.reportDanmaku(
+                      context,
+                      extra: extra,
+                      ctr: plPlayerController,
+                    ),
+                  ),
+                if (seekOffset != null)
+                  _dmActionItem(
+                    const Icon(
+                      size: 18,
+                      Icons.gps_fixed_outlined,
+                      color: Colors.white,
+                    ),
+                    onTap: () => plPlayerController.seekTo(
+                      Duration(seconds: seekOffset),
+                    ),
+                  ),
+              ],
+              LiveDanmaku() => [
                 _dmActionItem(
                   const Icon(
                     size: 20,
-                    CustomIcons.player_dm_tip_recall,
+                    MdiIcons.accountOutline,
                     color: Colors.white,
                   ),
-                  onTap: () => HeaderControl.deleteDanmaku(
-                    extra.id,
-                    plPlayerController.cid!,
+                  onTap: () => Get.toNamed('/member?mid=${extra.mid}'),
+                ),
+                _dmActionItem(
+                  const Icon(
+                    size: 19,
+                    CustomIcons.player_dm_tip_copy,
+                    color: Colors.white,
                   ),
-                )
-              else
+                  onTap: () => Utils.copyText(item.content.text),
+                ),
                 _dmActionItem(
                   const Icon(
                     size: 20,
                     CustomIcons.player_dm_tip_back,
                     color: Colors.white,
                   ),
-                  onTap: () => HeaderControl.reportDanmaku(
+                  onTap: () => HeaderControl.reportLiveDanmaku(
                     context,
+                    roomId: (widget.bottomControl as live_bottom.BottomControl)
+                        .liveRoomCtr
+                        .roomId,
+                    msg: item.content.text,
                     extra: extra,
-                    ctr: plPlayerController,
                   ),
                 ),
-              if (seekOffset != null)
-                _dmActionItem(
-                  const Icon(
-                    size: 18,
-                    Icons.gps_fixed_outlined,
+              ],
+            },
+            if (allowVariantBlock)
+              _dmActionItem(
+                const Tooltip(
+                  message: '屏蔽同类变体',
+                  child: Icon(
+                    Icons.filter_alt_off_outlined,
+                    size: 19,
                     color: Colors.white,
                   ),
-                  onTap: () =>
-                      plPlayerController.seekTo(Duration(seconds: seekOffset)),
                 ),
-            ],
-            LiveDanmaku() => [
-              _dmActionItem(
-                const Icon(
-                  size: 20,
-                  MdiIcons.accountOutline,
-                  color: Colors.white,
-                ),
-                onTap: () => Get.toNamed('/member?mid=${extra.mid}'),
+                onTap: () async {
+                  await DanmakuVariantRules.block(item.content.text);
+                  if (plPlayerController.isLive) {
+                    plPlayerController.danmakuController?.clear();
+                  }
+                },
               ),
-              _dmActionItem(
-                const Icon(
-                  size: 19,
-                  CustomIcons.player_dm_tip_copy,
-                  color: Colors.white,
-                ),
-                onTap: () => Utils.copyText(item.content.text),
-              ),
-              _dmActionItem(
-                const Icon(
-                  size: 20,
-                  CustomIcons.player_dm_tip_back,
-                  color: Colors.white,
-                ),
-                onTap: () => HeaderControl.reportLiveDanmaku(
-                  context,
-                  roomId: (widget.bottomControl as live_bottom.BottomControl)
-                      .liveRoomCtr
-                      .roomId,
-                  msg: item.content.text,
-                  extra: extra,
-                ),
-              ),
-            ],
-          },
+          ],
         ),
       ),
     );

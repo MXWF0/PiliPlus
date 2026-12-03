@@ -114,6 +114,7 @@ abstract final class AdvancedMaterials {
         variableBlurProgram.value = program;
       },
       onError: (Object error, StackTrace stackTrace) {
+        _variableBlurLoadStarted = false;
         debugPrint('Failed to load $variableBlurShaderAsset: $error');
       },
     );
@@ -219,8 +220,9 @@ abstract final class AdvancedMaterials {
         .clamp(minOpacity, maxOpacity)
         .toDouble();
     if (value >= maxOpacity) return 1.0;
-    final scale = ((maxOpacity - value) / (maxOpacity - defaultLightOpacity))
-        .clamp(0.0, 1.0);
+    final scale =
+        ((maxOpacity - value) / (maxOpacity - defaultOpacityFor(brightness)))
+            .clamp(0.0, 1.0);
     return (value + offset * scale).clamp(minOpacity, 1.0);
   }
 
@@ -356,6 +358,7 @@ abstract final class AdvancedMaterials {
               dark.colorScheme,
               enabled: glassEnabled,
               playerOverlay: true,
+              opacitySetting: opacitySetting,
               blurRadius: blurRadius,
             ).builder(context, kind, material),
           );
@@ -388,8 +391,9 @@ abstract final class AdvancedMaterials {
                 child: material.child!,
               )
             : material.child;
+        final hasBackdrop = glassEnabled && progress > 0;
         final foreground = Material(
-          key: glassEnabled ? null : material.key,
+          key: hasBackdrop ? null : material.key,
           type: material.type,
           color: glassEnabled
               ? color.withValues(alpha: opacity * progress)
@@ -400,14 +404,14 @@ abstract final class AdvancedMaterials {
               ? Colors.transparent
               : material.surfaceTintColor,
           shape: baseShape,
-          clipBehavior: glassEnabled ? Clip.antiAlias : material.clipBehavior,
+          clipBehavior: hasBackdrop ? Clip.none : material.clipBehavior,
           textStyle: material.textStyle,
           borderOnForeground: material.borderOnForeground,
           animationDuration: material.animationDuration,
           animateColor: material.animateColor,
           child: body,
         );
-        if (!glassEnabled || progress == 0) return foreground;
+        if (!hasBackdrop) return foreground;
         final filters = _filters(blurRadius);
         final blurFilter = appBar
             ? filters.toolbarAt(progress)
@@ -415,17 +419,15 @@ abstract final class AdvancedMaterials {
         return PhysicalShape(
           key: material.key,
           clipper: ShapeBorderClipper(shape: baseShape),
+          clipBehavior: Clip.antiAlias,
           color: Colors.transparent,
           elevation: material.elevation,
           shadowColor:
               material.shadowColor ??
               scheme.shadow.withValues(alpha: isDark ? .48 : .18),
-          child: ClipPath(
-            clipper: ShapeBorderClipper(shape: baseShape),
-            child: BackdropFilter(
-              filter: blurFilter,
-              child: foreground,
-            ),
+          child: BackdropFilter(
+            filter: blurFilter,
+            child: foreground,
           ),
         );
       },

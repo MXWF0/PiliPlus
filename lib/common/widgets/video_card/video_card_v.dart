@@ -1,3 +1,4 @@
+import 'package:PiliPlus/mx/player/tap_playback_prefetch.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/motion/cover_motion.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -20,6 +21,7 @@ import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -28,12 +30,14 @@ class VideoCardV extends StatefulWidget {
   final BaseRcmdVideoItemModel videoItem;
   final VoidCallback? onRemove;
   final bool coverMotion;
+  final bool isHomeFeed;
 
   const VideoCardV({
     super.key,
     required this.videoItem,
     this.onRemove,
     this.coverMotion = false,
+    this.isHomeFeed = false,
   });
 
   static final shortFormat = DateFormat('M-d');
@@ -119,7 +123,9 @@ class _VideoCardVState extends State<VideoCardV> {
             isVertical = uri.isVerticalFromUri;
           }
         }
+        TapPlaybackPrefetch? prefetch;
         if (cid == null) {
+          prefetch = TapPlaybackPrefetch.beforeCid(bvid);
           if (await SearchHttp.ab2cWithDimension(aid: videoItem.aid, bvid: bvid)
               case final res?) {
             cid = res.cid;
@@ -165,6 +171,7 @@ class _VideoCardVState extends State<VideoCardV> {
           try {
             await PageUtils.toVideoPage(
               coverTransition: motion,
+              prefetch: prefetch,
               aid: videoItem.aid,
               bvid: bvid,
               cid: cid,
@@ -291,6 +298,7 @@ class _VideoCardVState extends State<VideoCardV> {
               iconSize: 17,
               videoItem: videoItem,
               onRemove: onRemove,
+              isHomeFeed: widget.isHomeFeed,
             ),
           ),
       ],
@@ -299,6 +307,18 @@ class _VideoCardVState extends State<VideoCardV> {
 
   Widget content(BuildContext context) {
     final theme = Theme.of(context);
+    final mid = videoItem.owner.mid;
+    final author = Text(
+      videoItem.owner.name.toString(),
+      maxLines: 1,
+      overflow: .ellipsis,
+      semanticsLabel: 'UP：${videoItem.owner.name}',
+      style: TextStyle(
+        height: 1.5,
+        fontSize: theme.textTheme.labelMedium!.fontSize,
+        color: theme.colorScheme.outline,
+      ),
+    );
     return Expanded(
       child: Padding(
         padding: const .fromLTRB(6, 5, 6, 5),
@@ -348,18 +368,15 @@ class _VideoCardVState extends State<VideoCardV> {
                     type: .secondary,
                   ),
                 Expanded(
-                  flex: 1,
-                  child: Text(
-                    videoItem.owner.name.toString(),
-                    maxLines: 1,
-                    overflow: .ellipsis,
-                    semanticsLabel: 'UP：${videoItem.owner.name}',
-                    style: TextStyle(
-                      height: 1.5,
-                      fontSize: theme.textTheme.labelMedium!.fontSize,
-                      color: theme.colorScheme.outline,
-                    ),
-                  ),
+                  child: widget.isHomeFeed && mid != null && mid > 0
+                      ? Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: InkWell(
+                            onTap: () => Get.toNamed('/member?mid=$mid'),
+                            child: author,
+                          ),
+                        )
+                      : author,
                 ),
                 if (videoItem.goto == 'av') const SizedBox(width: 10),
               ],

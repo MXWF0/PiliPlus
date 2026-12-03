@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/advanced_materials.dart';
+import 'package:PiliPlus/common/widgets/custom_height_widget.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/scroll_under_toolbar.dart';
 import 'package:PiliPlus/http/api.dart';
@@ -174,21 +175,58 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('search geometry is optional when the source icon is unmounted', (
+    tester,
+  ) async {
+    final bar = GlobalKey();
+    final prompt = GlobalKey();
+    final icon = GlobalKey();
+    Future<void> show(bool withIcon) => tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: Row(
+            key: bar,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('搜索', key: prompt),
+              if (withIcon) Icon(Icons.search, key: icon),
+            ],
+          ),
+        ),
+      ),
+    );
+    SearchExpansion? capture() => SearchExpansion.capture(
+      context: bar.currentContext!,
+      barKey: bar,
+      promptKey: prompt,
+      iconKey: icon,
+      color: Colors.white,
+      iconColor: Colors.black,
+    );
+    await show(false);
+    expect(capture(), isNull);
+    await show(true);
+    expect(capture()!.icon, tester.getRect(find.byKey(icon)));
+  });
+
   testWidgets('home toolbar tracks drag and animates settling and reversal', (
     tester,
   ) async {
     await start(tester, syncBars: true);
     final main = Get.find<MainController>();
-    double extent() => tester
+    double reservedExtent() => tester
         .widget<ScrollUnderToolbar>(
           find.byType(ScrollUnderToolbar),
         )
         .extent;
-    final expanded = extent();
+    final expanded = reservedExtent();
     final collapsed = expanded - Style.topBarHeight;
+    double extent() =>
+        collapsed + tester.getSize(find.byType(CustomHeightWidget)).height;
     main.barOffset!.value = 16;
     await tester.pump();
     expect(extent(), expanded - 16);
+    expect(reservedExtent(), expanded);
     main
       ..bottomBarSettling.value = true
       ..barOffset!.value = Style.topBarHeight;
@@ -196,6 +234,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 90));
     final midway = extent();
     expect(midway, inExclusiveRange(collapsed, expanded - 16));
+    expect(reservedExtent(), expanded);
     main.barOffset!.value = 0;
     await tester.pump();
     expect(extent(), closeTo(midway, .001));

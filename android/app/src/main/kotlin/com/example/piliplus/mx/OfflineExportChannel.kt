@@ -46,7 +46,9 @@ internal class OfflineExportChannel(messenger: BinaryMessenger) {
                         } catch (error: Throwable) {
                             main.post { result.error("offline_export", error.message, null) }
                         } finally {
-                            main.post { jobs.remove(id) }
+                            main.post {
+                                if (jobs[id] === cancelled) jobs.remove(id)
+                            }
                         }
                     }
                 }

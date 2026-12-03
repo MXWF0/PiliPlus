@@ -36,6 +36,7 @@ class MxConfigBus {
     SettingBoxKey.tabBarSort ||
     SettingBoxKey.mainTabBarView => .navigation,
     SettingBoxKey.showRefreshFAB ||
+    SettingBoxKey.homeVideoMenuActions ||
     SettingBoxKey.dynamicsWaterfallFlow ||
     SettingBoxKey.dynamicsShowAllFollowedUp ||
     SettingBoxKey.expandDynLivePanel ||
@@ -56,6 +57,11 @@ class MxConfigBus {
     SettingBoxKey.systemProxyPort => .network,
     SettingBoxKey.autoSoftwareDecode ||
     SettingBoxKey.autoPlaybackLine ||
+    SettingBoxKey.nextEpisodePrefetch ||
+    SettingBoxKey.adaptiveVideoRefresh ||
+    SettingBoxKey.hdrPreset ||
+    SettingBoxKey.danmakuVariantRules ||
+    SettingBoxKey.autoLiveCatchUp ||
     SettingBoxKey.subtitleDelay ||
     SettingBoxKey.subtitleSecondaryAbove ||
     SettingBoxKey.mergeDanmaku ||

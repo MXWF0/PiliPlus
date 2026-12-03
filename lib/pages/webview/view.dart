@@ -156,11 +156,11 @@ class WebviewPageState extends State<WebviewPage> with RouteAware {
         break;
       case WebviewMenuItem.openInBrowser:
         if (Platform.isLinux) {
-          PageUtils.launchURL(_currentUrl);
+          PageUtils.launchURL(_currentUrl, preferVideoRoute: false);
         } else {
           WebUri? uri = await _webViewController?.getUrl();
           if (uri != null) {
-            PageUtils.launchURL(uri.toString());
+            PageUtils.launchURL(uri.toString(), preferVideoRoute: false);
           }
         }
         break;
@@ -521,9 +521,18 @@ document.styleSheets[0].insertRule('#app__display-area > div.control-panel {disp
                   return null;
                 },
                 shouldOverrideUrlLoading: (controller, navigationAction) async {
+                  final uri = navigationAction.request.url?.uriValue;
+                  if (!navigationAction.isForMainFrame || uri == null) {
+                    return .ALLOW;
+                  }
+                  if (_inApp &&
+                      await PiliScheme.openVideoLink(uri.toString(), off: _off)) {
+                    _progress.value = 1;
+                    return .CANCEL;
+                  }
                   if (!_inApp) {
                     final hasMatch = await PiliScheme.routePush(
-                      navigationAction.request.url?.uriValue ?? Uri(),
+                      uri,
                       selfHandle: true,
                       off: _off,
                     );

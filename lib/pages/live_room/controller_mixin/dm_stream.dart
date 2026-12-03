@@ -91,7 +91,12 @@ mixin _LiveDMStreamMixin
           // final midHash = first[7];
           final uid = user['uid'] as int;
           final msg = info[1];
-          if (isBlocked(msg, uid)) {
+          if (isBlocked(msg, uid) ||
+              (uid != mid &&
+                  DanmakuVariantRules.matches(
+                    msg,
+                    DanmakuVariantRules.current,
+                  ))) {
             return;
           }
           final Map<String, dynamic> extra = jsonDecode(content['extra']);

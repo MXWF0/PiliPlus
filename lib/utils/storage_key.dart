@@ -53,6 +53,7 @@ abstract final class SettingBoxKey {
       continuePlayInBackground = 'continuePlayInBackground',
       appRcmd = 'appRcmd',
       rcmdSource = 'rcmdSource',
+      homeVideoMenuActions = 'homeVideoMenuActions',
       enableSaveLastData = 'enableSaveLastData',
       minDurationForRcmd = 'minDurationForRcmd',
       minPlayForRcmd = 'minPlayForRcmd',
@@ -105,6 +106,11 @@ abstract final class SettingBoxKey {
       fallbackNormalization = 'fallbackNormalization',
       superResolutionType = 'superResolutionType',
       preInitPlayer = 'preInitPlayer',
+      nextEpisodePrefetch = 'nextEpisodePrefetch',
+      adaptiveVideoRefresh = 'adaptiveVideoRefresh',
+      hdrPreset = 'hdrPreset',
+      danmakuVariantRules = 'danmakuVariantRules',
+      autoLiveCatchUp = 'autoLiveCatchUp',
       mainTabBarView = 'mainTabBarView',
       searchSuggestion = 'searchSuggestion',
       showDecorate = 'showDynDecorate',
@@ -290,6 +296,7 @@ abstract final class LocalCacheKey {
       blackMids = 'blackMids',
       danmakuFilterRules = 'danmakuFilterRules',
       mixinKey = 'mixinKey',
+      recommendationSnapshot = 'recommendationSnapshot',
       timeStamp = 'timeStamp';
 }
 

@@ -79,6 +79,27 @@ void main() {
     expect(tester.takeException(), isNull);
   }
 
+  testWidgets('predictive back can cancel the layered transition', (
+    tester,
+  ) async {
+    await start(tester);
+    final route = push('/predictive');
+    await tester.pumpAndSettle();
+    expect(route.popGestureEnabled, isTrue);
+    route
+      ..handleStartBackGesture(progress: 1)
+      ..handleUpdateBackGestureProgress(progress: 0.62);
+    await tester.pump();
+    expect(route.popGestureInProgress, isTrue);
+    expect(route.animation!.value, closeTo(0.62, 0.01));
+    route.handleCancelBackGesture();
+    await tester.pumpAndSettle();
+    expect(route.isCurrent, isTrue);
+    expect(route.animation!.value, 1);
+    Navigator.of(rootContext).pop();
+    await clean(tester);
+  });
+
   setUpAll(() async {
     directory = await Directory.systemTemp.createTemp('pili-layered-');
     Hive.init(directory.path);

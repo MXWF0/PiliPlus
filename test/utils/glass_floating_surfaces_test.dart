@@ -48,6 +48,51 @@ void main() {
     await Hive.close();
     await temp.delete(recursive: true);
   });
+
+  testWidgets(
+    'dark player menu takes the opacity setting before dark theme initialization',
+    (tester) async {
+      final scheme = ColorScheme.fromSeed(seedColor: Colors.blue);
+      expect(ThemeUtils.darkTheme.brightness, Brightness.dark);
+      const content = SizedBox(width: 100, height: 80, child: Text('菜单内容'));
+      Future<void> show(double opacity) => tester.pumpWidget(
+        MaterialApp(
+          themeAnimationDuration: Duration.zero,
+          theme: ThemeData(
+            colorScheme: scheme,
+            extensions: [
+              AdvancedMaterials.theme(
+                scheme,
+                enabled: true,
+                opacitySetting: opacity,
+              ),
+            ],
+          ),
+          home: const Center(
+            child: SurfaceMaterial(
+              kind: SurfaceMaterialKind.menu,
+              material: Material(
+                color: AdvancedMaterials.playerMenuColor,
+                child: content,
+              ),
+            ),
+          ),
+        ),
+      );
+      final foreground = find
+          .ancestor(of: find.text('菜单内容'), matching: find.byType(Material))
+          .first;
+      await show(.25);
+      final low = tester.widget<Material>(foreground).color!.a;
+      expect(
+        Theme.of(tester.element(find.text('菜单内容'))).brightness,
+        Brightness.dark,
+      );
+      await show(.98);
+      expect(tester.widget<Material>(foreground).color!.a, greaterThan(low));
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets('player hints and sheets share one contrast-safe acrylic layer', (
     tester,
   ) async {

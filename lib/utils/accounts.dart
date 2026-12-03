@@ -6,6 +6,7 @@ import 'package:PiliPlus/pages/mine/controller.dart';
 import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/login_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:flutter/foundation.dart';
 import 'package:hive_ce/hive.dart';
 
 abstract final class Accounts {
@@ -18,6 +19,9 @@ abstract final class Accounts {
   static bool get isVideoVip => main == video ? isMainVip : true;
   static Account get main => accountMode[AccountType.main.index];
   static Account get video => accountMode[AccountType.video.index];
+  static final _playbackAccountRevision = ValueNotifier(0);
+  static ValueListenable<int> get playbackAccountRevision =>
+      _playbackAccountRevision;
   static Account get heartbeat => accountMode[AccountType.heartbeat.index];
   static Account get history {
     final heartbeat = Accounts.heartbeat;
@@ -38,11 +42,14 @@ abstract final class Accounts {
   }
 
   static Future<void> refresh() {
+    final previousMain = main;
+    final previousVideo = video;
     for (final a in account.values) {
       for (final t in a.type) {
         accountMode[t.index] = a;
       }
     }
+    _notifyPlaybackAccountChange(previousMain, previousVideo);
     return Future.wait(
       (accountMode.toSet()..removeWhere((i) => i.activated)).map(
         Request.buvidActive,
@@ -51,21 +58,27 @@ abstract final class Accounts {
   }
 
   static Future<void> clear() async {
+    final previousMain = main;
+    final previousVideo = video;
     await account.clear();
     for (int i = 0; i < AccountType.values.length; i++) {
       accountMode[i] = AnonymousAccount();
     }
+    _notifyPlaybackAccountChange(previousMain, previousVideo);
     await AnonymousAccount().delete();
     Request.buvidActive(AnonymousAccount());
   }
 
   static Future<void> deleteAll(Set<Account> accounts) async {
+    final previousMain = main;
     final isLoginMain = Accounts.main.isLogin;
+    final previousVideo = video;
     for (int i = 0; i < AccountType.values.length; i++) {
       if (accounts.contains(accountMode[i])) {
         accountMode[i] = AnonymousAccount();
       }
     }
+    _notifyPlaybackAccountChange(previousMain, previousVideo);
     await Future.wait(accounts.map((i) => i.delete()));
     if (isLoginMain && !Accounts.main.isLogin) {
       await LoginUtils.onLogoutMain();
@@ -75,6 +88,10 @@ abstract final class Accounts {
   static Future<void> set(AccountType key, Account account) async {
     final oldAccount = accountMode[key.index]..type.remove(key);
     accountMode[key.index] = account..type.add(key);
+    if ((key == AccountType.video || key == AccountType.main) &&
+        !identical(oldAccount, account)) {
+      _playbackAccountRevision.value++;
+    }
     await Future.wait([?account.onChange(), ?oldAccount.onChange()]);
     if (!account.activated) await Request.buvidActive(account);
     switch (key) {
@@ -90,6 +107,15 @@ abstract final class Accounts {
         break;
     }
     Get.find<AccountService>().accountRevision.value++;
+  }
+
+  static void _notifyPlaybackAccountChange(
+    Account previousMain,
+    Account previousVideo,
+  ) {
+    if (!identical(previousMain, main) || !identical(previousVideo, video)) {
+      _playbackAccountRevision.value++;
+    }
   }
 
   @pragma("vm:prefer-inline")

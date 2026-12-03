@@ -18,6 +18,7 @@ import 'package:PiliPlus/pages/dynamics_tab/controller.dart';
 import 'package:PiliPlus/pages/dynamics_tab/view.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart' hide DraggableScrollableSheet;
 
@@ -36,6 +37,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
   final ValueNotifier<double> _headerProgress = ValueNotifier(0.0);
   final Map<int, double> _tabProgress = {};
   double _upPanelProgress = 0.0;
+  bool _headerUpdatePending = false;
 
   @override
   bool get wantKeepAlive => true;
@@ -47,6 +49,17 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
   }
 
   void _updateHeaderProgress() {
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      if (!_headerUpdatePending) {
+        _headerUpdatePending = true;
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          _headerUpdatePending = false;
+          if (mounted) _updateHeaderProgress();
+        });
+      }
+      return;
+    }
     final currentTab =
         _tabProgress[_dynamicsController.tabController.index] ?? 0.0;
     final isFixedSide =
@@ -138,7 +151,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
       color: needBg ? colorScheme.surface : null,
       child: SizedBox(
         width: isTop ? null : 64,
-        height: isTop ? 76 : null,
+        height: isTop ? UpPanel.topHeight : null,
         child: NotificationListener<ScrollNotification>(
           onNotification: (notification) {
             if ((upPanelPosition == UpPanelPosition.leftFixed ||

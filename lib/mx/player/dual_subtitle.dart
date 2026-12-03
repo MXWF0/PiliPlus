@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:PiliPlus/mx/player/subtitle_geometry.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -10,12 +11,17 @@ abstract final class DualSubtitle {
 
   // 0 disables the secondary track, -1 chooses another language.
   static int secondaryIndex(int main, int choice, List<String> languages) {
-    if (main <= 0 || choice == 0 || choice == main) return 0;
+    if (main <= 0 || main > languages.length || choice == 0 || choice == main) {
+      return 0;
+    }
     if (choice > 0) return choice <= languages.length ? choice : 0;
     final primary = _language(languages[main - 1]);
     final index = languages.indexWhere((code) {
       final language = _language(code);
-      return language != primary && language != 'local' && language != 'und';
+      return language.isNotEmpty &&
+          language != primary &&
+          language != 'local' &&
+          language != 'und';
     });
     return index + 1;
   }
@@ -101,7 +107,7 @@ class SubtitleTimeline {
   }
 }
 
-class DualSubtitleOverlay extends StatelessWidget {
+class DualSubtitleOverlay extends StatefulWidget {
   const DualSubtitleOverlay({
     super.key,
     required this.player,
@@ -110,28 +116,63 @@ class DualSubtitleOverlay extends StatelessWidget {
     required this.delay,
     required this.secondaryAbove,
     required this.onUpdatePadding,
+    this.onOccupied,
   });
 
   final Player player;
-  final SubtitleTimeline timeline;
+  final SubtitleTimeline? timeline;
   final SubtitleViewConfiguration configuration;
   final double delay;
   final bool secondaryAbove;
   final ValueChanged<EdgeInsets>? onUpdatePadding;
+  final ValueChanged<double>? onOccupied;
+
+  @override
+  State<DualSubtitleOverlay> createState() => _DualSubtitleOverlayState();
+}
+
+class _DualSubtitleOverlayState extends State<DualSubtitleOverlay> {
+  late Stream<String> _secondaryText = _textStream();
+
+  Stream<String> _textStream() {
+    final timeline = widget.timeline;
+    if (timeline == null) return const Stream.empty();
+    final delay = widget.delay;
+    return widget.player.stream.position
+        .map((position) => timeline.textAt(position, delay))
+        .distinct();
+  }
+
+  @override
+  void didUpdateWidget(covariant DualSubtitleOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.player != widget.player ||
+        oldWidget.timeline != widget.timeline ||
+        oldWidget.delay != widget.delay) {
+      _secondaryText = _textStream();
+    }
+  }
 
   @override
   Widget build(BuildContext context) => StreamBuilder(
-    stream: player.stream.subtitle,
-    initialData: player.state.subtitle,
+    stream: widget.player.stream.subtitle,
+    initialData: widget.player.state.subtitle,
     builder: (context, primary) => StreamBuilder(
-      stream: player.stream.position,
-      initialData: player.state.position,
-      builder: (context, position) => DualSubtitleLines(
+      key: ObjectKey(_secondaryText),
+      stream: _secondaryText,
+      initialData:
+          widget.timeline?.textAt(
+            widget.player.state.position,
+            widget.delay,
+          ) ??
+          '',
+      builder: (context, secondary) => DualSubtitleLines(
         primary: primary.requireData.first,
-        secondary: timeline.textAt(position.requireData, delay),
-        configuration: configuration,
-        secondaryAbove: secondaryAbove,
-        onUpdatePadding: onUpdatePadding,
+        secondary: secondary.requireData,
+        configuration: widget.configuration,
+        secondaryAbove: widget.secondaryAbove,
+        onUpdatePadding: widget.onUpdatePadding,
+        onOccupied: widget.onOccupied,
       ),
     ),
   );
@@ -145,6 +186,7 @@ class DualSubtitleLines extends StatefulWidget {
     required this.configuration,
     required this.secondaryAbove,
     this.onUpdatePadding,
+    this.onOccupied,
   });
 
   final String primary;
@@ -152,6 +194,7 @@ class DualSubtitleLines extends StatefulWidget {
   final SubtitleViewConfiguration configuration;
   final bool secondaryAbove;
   final ValueChanged<EdgeInsets>? onUpdatePadding;
+  final ValueChanged<double>? onOccupied;
 
   @override
   State<DualSubtitleLines> createState() => _DualSubtitleLinesState();
@@ -164,7 +207,7 @@ class _DualSubtitleLinesState extends State<DualSubtitleLines> {
   Widget build(BuildContext context) {
     final config = widget.configuration;
     final padding = config.padding.copyWith(bottom: _dragBottom);
-    final child = Column(
+    Widget child = Column(
       mainAxisSize: .min,
       crossAxisAlignment: .center,
       spacing: 2,
@@ -176,6 +219,13 @@ class _DualSubtitleLinesState extends State<DualSubtitleLines> {
           _line(widget.secondary, secondary: true),
       ],
     );
+    if (widget.onOccupied case final report?) {
+      child = SubtitleGeometry(
+        bottomPadding: padding.bottom,
+        report: report,
+        child: child,
+      );
+    }
     return Padding(
       padding: padding,
       child: Align(

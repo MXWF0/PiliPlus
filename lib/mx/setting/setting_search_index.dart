@@ -299,9 +299,18 @@ class MxSettingSearchIndex {
                 ?item.subtitle,
                 if (item.title == '硬解失败自动切软解') '解码器 容灾 硬件加速 hwdec',
                 if (item.title == '卡顿自动切备用线路') '断流 CDN 容灾 直播 缓冲',
+                if (item.title == '预加载下一集')
+                  '连播预取 自动连播 多P 合集 番剧 稍后再看 nextEpisodePrefetch',
+                if (item.title == '全屏动态刷新率')
+                  'LTPO 匹配 视频帧率 刷新率 24 30 60 adaptiveVideoRefresh',
+                if (item.title == 'HDR 输出' || item.title == 'HDR 测试')
+                  '高动态范围 广色域 PQ HLG tone-mapping hdrPreset',
                 if (item.title == '启用本地观影统计' || item.title == '观影统计')
                   '时间轴 回顾 观影时长 观看时长 观看记录 观影习惯 隐私',
                 if (item.title == '双语字幕') '主字幕 副字幕 双轨 subtitleSecondaryAbove',
+                if (item.title == '同类弹幕屏蔽')
+                  '屏蔽同类变体 弹幕拉黑 本地规则 danmakuVariantRules',
+                if (item.title == '自动低延迟追帧') '直播积压 追帧 加速 1.25 autoLiveCatchUp',
                 if (item.title == '字幕时间微调') '字幕偏移 字幕延迟 sub-delay subtitleDelay',
                 if (item.title == '智能折叠') '合并 相似 去重 复读',
                 if (item.title == '全屏控件') '播放设置 控制栏 发弹幕 自定义 fullscreenBottomControls fullscreenQuickActions',

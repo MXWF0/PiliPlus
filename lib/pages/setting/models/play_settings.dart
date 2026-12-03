@@ -146,6 +146,14 @@ List<SettingsModel> get playSettings => [
     setKey: SettingBoxKey.preInitPlayer,
     defaultVal: false,
   ),
+  if (Platform.isAndroid)
+    const SwitchModel(
+      title: '预加载下一集',
+      subtitle: '连播时在片尾提前获取下一集地址，可能产生少量网络请求',
+      leading: Icon(Icons.skip_next_outlined),
+      setKey: SettingBoxKey.nextEpisodePrefetch,
+      defaultVal: false,
+    ),
   const SwitchModel(
     title: '滑动跳转预览视频缩略图',
     leading: Icon(Icons.preview_outlined),

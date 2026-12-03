@@ -1,6 +1,7 @@
 import 'dart:math' show max;
 
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
+import 'package:PiliPlus/mx/player/danmaku_variant_rules.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/filtering_text.dart';
@@ -14,6 +15,13 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import 'package:material_ui/material_ui.dart' hide RefreshIndicator;
 
 List<SettingsModel> get dmSettings => [
+  if (PlatformUtils.isMobile)
+    NormalModel(
+      title: '同类弹幕屏蔽',
+      subtitle: '管理在弹幕菜单中添加的本地规则',
+      leading: const Icon(Icons.filter_alt_off_outlined),
+      onTap: (context, _) => DanmakuVariantRules.edit(context),
+    ),
   const SwitchModel(
     title: '弹幕开关',
     subtitle: '是否展示弹幕',

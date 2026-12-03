@@ -49,14 +49,14 @@ void main() {
     await directory.delete(recursive: true);
   });
 
-  test('206 catalogue keys are unique and all current models are grouped', () {
+  test('213 catalogue keys are unique and all current models are grouped', () {
     expect(settingLayout, hasLength(9));
     final declaredKeys = settingLayout.values
         .expand((groups) => groups)
         .expand((group) => group.keys)
         .toList();
-    expect(declaredKeys, hasLength(206));
-    expect(declaredKeys.toSet(), hasLength(206));
+    expect(declaredKeys, hasLength(213));
+    expect(declaredKeys.toSet(), hasLength(213));
 
     for (final (type, items) in models.entries.map((e) => (e.key, e.value))) {
       final grouped = groupSettings(type, items);

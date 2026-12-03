@@ -7,7 +7,6 @@ import 'package:PiliPlus/mx/design/weeko_style.dart';
 import 'package:PiliPlus/mx/mall/browser_fallback.dart';
 import 'package:PiliPlus/mx/mall/loading_surface.dart';
 import 'package:PiliPlus/mx/mall/toolbar_actions.dart';
-import 'package:PiliPlus/mx/player/screen_awake.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/pages/mall/view.dart';
 import 'package:PiliPlus/services/account_service.dart';
@@ -86,6 +85,14 @@ class _Controller extends PlatformInAppWebViewController {
   int reloads = 0;
   Completer<bool>? pendingBack;
   PlatformException? adaptationFailure;
+  PlatformException? backFailure;
+  PlatformException? reloadFailure;
+  PlatformException? navigationFailure;
+  PlatformException? activityFailure;
+  final activity = <String>[];
+  String get bridgeToken =>
+      RegExp(r'const piliMallBridgeToken = "([^"]+)"')
+          .firstMatch(events.initialUserScripts!.single.source)![1]!;
   InAppWebViewController get facade =>
       InAppWebViewController.fromPlatform(platform: this);
   PlatformWebViewCreationParams get events => params.webviewParams!;
@@ -111,12 +118,16 @@ class _Controller extends PlatformInAppWebViewController {
   @override
   Future<bool> canGoBack() async {
     calls.add('canGoBack');
+    if (backFailure case final failure?) throw failure;
     if (pendingBack case final pending?) return pending.future;
     return back;
   }
 
   @override
-  Future<WebHistory?> getCopyBackForwardList() async => history;
+  Future<WebHistory?> getCopyBackForwardList() async {
+    if (navigationFailure case final failure?) throw failure;
+    return history;
+  }
 
   @override
   Future<void> goBack() async {
@@ -136,11 +147,25 @@ class _Controller extends PlatformInAppWebViewController {
   @override
   Future<void> reload() async {
     reloads++;
+    if (reloadFailure case final failure?) throw failure;
+  }
+
+  @override
+  Future<void> pause() async {
+    activity.add('pause');
+    if (activityFailure case final failure?) throw failure;
+  }
+
+  @override
+  Future<void> resume() async {
+    activity.add('resume');
+    if (activityFailure case final failure?) throw failure;
   }
 
   @override
   Future<void> stopLoading() async {
     calls.add('stop');
+    if (navigationFailure case final failure?) throw failure;
   }
 
   @override
@@ -150,6 +175,7 @@ class _Controller extends PlatformInAppWebViewController {
     WebUri? allowingReadAccessTo,
   }) async {
     loads.add(urlRequest.url!.uriValue);
+    if (navigationFailure case final failure?) throw failure;
   }
 
   @override
@@ -463,16 +489,18 @@ void main() {
       final browser = platform.controllers.single;
       final report = browser.handlerCallbacks['piliMallPageFamily']!;
       report(['https://mall.bilibili.com/orderlist.html', 'ticket-order']);
+      report(['untrusted', uri.toString(), 'address']);
+      report([browser.bridgeToken, 'https://other.example/', 'address']);
       await tester.pump();
       expect(find.text('会员购'), findsOneWidget);
-      report([uri.toString(), 'address']);
+      report([browser.bridgeToken, uri.toString(), 'address']);
       await tester.pumpAndSettle();
       expect(find.text('地址管理'), findsOneWidget);
       expect(
         browser.sources.last,
         contains('"family":"address","title":"地址管理"'),
       );
-      report([uri.toString(), '']);
+      report([browser.bridgeToken, uri.toString(), '']);
       await tester.pumpAndSettle();
       expect(find.text('会员购'), findsOneWidget);
     },
@@ -642,12 +670,17 @@ void main() {
       await tester.pumpAndSettle();
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pumpAndSettle();
+      expect(brightness.changes.last, 'set:1.0');
+      expect(wakelock.changes.last, isTrue);
+      expect(find.byTooltip('关闭票码高亮'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pumpAndSettle();
       expect(brightness.changes.last, 'set:0.4');
       expect(wakelock.changes.last, isFalse);
-      expect(find.byTooltip('高亮票码'), findsOneWidget);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
+      expect(find.byTooltip('高亮票码'), findsOneWidget);
 
       brightness
         ..changes.clear()
@@ -662,8 +695,11 @@ void main() {
       expect(find.text('此设备不支持高亮票码'), findsOneWidget);
       expect(brightness.changes, ['set:1.0', 'reset']);
       expect(wakelock.changes, [true]);
-      await ScreenAwake.player.set(false);
-      expect(wakelock.changes.last, isFalse);
+      brightness.resetError = null;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pumpAndSettle();
+      expect(brightness.changes, ['set:1.0', 'reset', 'reset']);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
     },
@@ -698,8 +734,11 @@ void main() {
     await tester.pumpWidget(page(false));
     await tester.pumpAndSettle();
     final browser = platform.controllers.single;
+    expect(browser.activity, ['pause']);
     final report = browser.handlerCallbacks['piliMallScroll']!;
     report([
+      browser.bridgeToken,
+      MallDestination.home.url,
       {'delta': 32, 'ended': false, 'top': false},
     ]);
     expect(deltas, isEmpty);
@@ -708,9 +747,188 @@ void main() {
     report([
       {'delta': 32, 'ended': false, 'top': false},
     ]);
+    report([
+      browser.bridgeToken,
+      'https://other.example/',
+      {'delta': 32, 'ended': false, 'top': false},
+    ]);
+    expect(deltas, isEmpty);
+    report([
+      browser.bridgeToken,
+      MallDestination.home.url,
+      {'delta': 32, 'ended': false, 'top': false},
+    ]);
     expect(deltas, [32]);
+    expect(browser.activity, ['pause', 'resume']);
     expect(platform.controllers, hasLength(1));
   });
+
+  testWidgets(
+    'a blocked login closes an unpainted popup before opening the native login',
+    (tester) async {
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      final parent = platform.controllers.single;
+      final accepted = await parent.events.onCreateWindow!(
+        parent.facade,
+        CreateWindowAction(
+          windowId: 48,
+          request: URLRequest(url: WebUri('about:blank')),
+          isForMainFrame: true,
+        ),
+      );
+      expect(accepted, isTrue);
+      await tester.pumpAndSettle();
+      final child = platform.controllers.last;
+      expect(child.bridgeToken, isNot(parent.bridgeToken));
+      final interception = child.events.shouldOverrideUrlLoading!(
+        child.facade,
+        NavigationAction(
+          request: URLRequest(
+            url: WebUri('https://passport.bilibili.com/login'),
+          ),
+          isForMainFrame: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(child.disposed, isTrue);
+      expect(find.text('原生登录验证页'), findsOneWidget);
+      Get.back<void>();
+      await tester.pumpAndSettle();
+      expect(await interception, NavigationActionPolicy.CANCEL);
+      expect(key.currentState!.currentUrl.toString(), MallDestination.home.url);
+      expect(find.text('重新加载'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'an external payment closes the blank popup before showing confirmation',
+    (tester) async {
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      final parent = platform.controllers.single;
+      final blank = WebUri('about:blank');
+      expect(
+        await parent.events.onCreateWindow!(
+          parent.facade,
+          CreateWindowAction(
+            windowId: 50,
+            request: URLRequest(url: blank),
+            isForMainFrame: true,
+          ),
+        ),
+        isTrue,
+      );
+      await tester.pumpAndSettle();
+      final child = platform.controllers.last;
+      child.events.onLoadStop!(child.facade, blank);
+      await tester.pump();
+      final interception = child.events.shouldOverrideUrlLoading!(
+        child.facade,
+        NavigationAction(
+          request: URLRequest(url: WebUri('alipays://platformapi/startapp')),
+          isForMainFrame: true,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(child.disposed, isTrue);
+      expect(parent.disposed, isFalse);
+      expect(find.text('打开外部链接'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(await interception, NavigationActionPolicy.CANCEL);
+      expect(key.currentState!.currentUrl.toString(), MallDestination.home.url);
+      expect(find.text('重新加载'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'new transports use the normalized URL and platform failures can recover',
+    (tester) async {
+      await tester.pumpWidget(app(depth: MallNavigation.maxSecondaryDepth));
+      await tester.pumpAndSettle();
+      final parent = platform.controllers.single;
+      parent.events.onLoadStop!(
+        parent.facade,
+        WebUri(MallDestination.home.url),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        await parent.events.onCreateWindow!(
+          parent.facade,
+          CreateWindowAction(
+            windowId: 49,
+            request: URLRequest(
+              url: WebUri('http://mall.bilibili.com/cart.html'),
+            ),
+            isForMainFrame: true,
+          ),
+        ),
+        isTrue,
+      );
+      await tester.pumpAndSettle();
+      final child = platform.controllers.last
+        ..backFailure = PlatformException(code: 'disposed_webview');
+      expect(
+        key.currentState!.currentUrl.toString(),
+        MallDestination.cart.url.replaceFirst(
+          'page=mall_cart&noTitleBar=1',
+          'page=mall_cart',
+        ),
+      );
+      expect(await key.currentState!.goBack(), isTrue);
+      await tester.pumpAndSettle();
+      expect(child.disposed, isTrue);
+
+      parent.reloadFailure = PlatformException(code: 'reload_unavailable');
+      await key.currentState!.refreshSession(accountChanged: true);
+      expect(parent.reloads, 1);
+      parent
+        ..reloadFailure = null
+        ..activityFailure = PlatformException(code: 'pause_unavailable');
+      tester.binding.handleAppLifecycleStateChanged(.hidden);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      parent.activityFailure = null;
+      tester.binding.handleAppLifecycleStateChanged(.resumed);
+      await tester.pumpAndSettle();
+      expect(parent.reloads, 2);
+    },
+  );
+
+  testWidgets(
+    'native channel failures during navigation leave refresh usable',
+    (tester) async {
+      await tester.pumpWidget(app(depth: MallNavigation.maxSecondaryDepth));
+      await tester.pumpAndSettle();
+      final browser = platform.controllers.single;
+      final error = PlatformException(code: 'renderer_unavailable');
+      browser.navigationFailure = error;
+      final alias = WebUri('http://mall.bilibili.com/cart.html');
+      browser.events.onLoadStart!(browser.facade, alias);
+      await tester.pumpAndSettle();
+      browser.events.onLoadStop!(
+        browser.facade,
+        WebUri(MallDestination.home.url),
+      );
+      await tester.pumpAndSettle();
+      final policy = await browser.events.shouldOverrideUrlLoading!(
+        browser.facade,
+        NavigationAction(request: URLRequest(url: alias), isForMainFrame: true),
+      );
+      expect(policy, NavigationActionPolicy.CANCEL);
+      await tester.pumpAndSettle();
+      expect(find.text('网页加载失败，请重新加载'), findsOneWidget);
+      browser.navigationFailure = null;
+      await tester.tap(find.byTooltip('刷新商城'));
+      await tester.pumpAndSettle();
+      browser.reloadFailure = error;
+      await tester.tap(find.byTooltip('刷新商城'));
+      await tester.pumpAndSettle();
+      expect(find.text('网页加载失败，请重新加载'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('at the route depth limit a GET stays in the existing browser', (
     tester,

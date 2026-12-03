@@ -106,15 +106,6 @@ packages:
       url: "https://github.com/bggRGjQaUbCoE/audio_service.git"
     source: git
     version: "0.18.19"
-  audio_service_mpris:
-    dependency: "direct main"
-    description:
-      path: "."
-      ref: piliplus
-      resolved-ref: "9a60ad52c7102c82dc919bfd082f17fd8e7b62d7"
-      url: "https://github.com/Tobiichi-Origuchi/audio-service-mpris.git"
-    source: git
-    version: "1.0.0-beta.3"
   audio_service_platform_interface:
     dependency: transitive
     description:
@@ -1184,7 +1175,7 @@ packages:
     source: git
     version: "1.1.11"
   media_kit_libs_android_video:
-    dependency: "direct overridden"
+    dependency: "direct main"
     description:
       path: "libs/android/media_kit_libs_android_video"
       ref: native
@@ -1192,49 +1183,6 @@ packages:
       url: "https://github.com/My-Responsitories/media-kit.git"
     source: git
     version: "1.3.7"
-  media_kit_libs_ios_video:
-    dependency: "direct overridden"
-    description:
-      path: "libs/ios/media_kit_libs_ios_video"
-      ref: native
-      resolved-ref: "73771ec38176be2d984a3049c28177bce23b54a0"
-      url: "https://github.com/My-Responsitories/media-kit.git"
-    source: git
-    version: "1.1.4"
-  media_kit_libs_linux:
-    dependency: transitive
-    description:
-      name: media_kit_libs_linux
-      sha256: "2b473399a49ec94452c4d4ae51cfc0f6585074398d74216092bf3d54aac37ecf"
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.2.1"
-  media_kit_libs_macos_video:
-    dependency: transitive
-    description:
-      name: media_kit_libs_macos_video
-      sha256: f26aa1452b665df288e360393758f84b911f70ffb3878032e1aabba23aa1032d
-      url: "https://pub.dev"
-    source: hosted
-    version: "1.1.4"
-  media_kit_libs_video:
-    dependency: "direct main"
-    description:
-      path: "libs/universal/media_kit_libs_video"
-      ref: native
-      resolved-ref: "73771ec38176be2d984a3049c28177bce23b54a0"
-      url: "https://github.com/My-Responsitories/media-kit.git"
-    source: git
-    version: "1.0.5"
-  media_kit_libs_windows_video:
-    dependency: "direct overridden"
-    description:
-      path: "libs/windows/media_kit_libs_windows_video"
-      ref: native
-      resolved-ref: "73771ec38176be2d984a3049c28177bce23b54a0"
-      url: "https://github.com/My-Responsitories/media-kit.git"
-    source: git
-    version: "1.0.10"
   media_kit_native_event_loop:
     dependency: "direct overridden"
     description:
@@ -1303,7 +1251,7 @@ packages:
     source: hosted
     version: "0.6.2"
   nm:
-    dependency: "direct main"
+    dependency: transitive
     description:
       name: nm
       sha256: "2c9aae4127bdc8993206464fcc063611e0e36e72018696cd9631023a31b24254"
@@ -1423,14 +1371,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "14.1.1"
-  permission_handler_apple:
-    dependency: "direct main"
-    description:
-      name: permission_handler_apple
-      sha256: "82d31c9b321c45785ccd73bce9c63af17037116193b4000b998a4363059adb6e"
-      url: "https://pub.dev"
-    source: hosted
-    version: "9.6.5"
   permission_handler_platform_interface:
     dependency: "direct main"
     description:

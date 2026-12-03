@@ -9,6 +9,7 @@ import 'package:PiliPlus/grpc/bilibili/app/listener/v1.pbenum.dart'
 import 'package:PiliPlus/http/search.dart';
 import 'package:PiliPlus/models/common/fav_type.dart';
 import 'package:PiliPlus/models/common/video/source_type.dart';
+import 'package:PiliPlus/mx/navigation/bili_video_link.dart';
 import 'package:PiliPlus/pages/article/view.dart';
 import 'package:PiliPlus/pages/audio/view.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/vote.dart';
@@ -68,7 +69,7 @@ abstract final class PiliScheme {
         return progress > 3000 ? progress - 3000 : 0;
       }
     } else if (queryParameters['t'] case final t0?) {
-      if (double.tryParse(t0) case final t1?) {
+      if (double.tryParse(t0) case final t1? when t1.isFinite && t1 >= 0) {
         return (t1 * 1000).toInt();
       }
     }
@@ -83,23 +84,31 @@ abstract final class PiliScheme {
     int? businessId,
     int? oid,
   }) {
-    try {
-      if (url.startsWith('//')) {
-        url = 'https:$url';
-      } else if (!_prefixRegex.hasMatch(url)) {
-        url = 'https://$url';
-      }
-      return routePush(
-        Uri.parse(url),
-        selfHandle: selfHandle,
-        off: off,
-        parameters: parameters,
-        businessId: businessId,
-        oid: oid,
-      );
-    } catch (_) {
-      return Future.syncValue(false);
-    }
+    final target =
+        BiliVideoLink.parse(url) ??
+        Uri.tryParse(
+          url.startsWith('//')
+              ? 'https:$url'
+              : _prefixRegex.hasMatch(url)
+              ? url
+              : 'https://$url',
+        );
+    if (target == null) return Future.syncValue(false);
+    return routePush(
+      target,
+      selfHandle: selfHandle,
+      off: off,
+      parameters: parameters,
+      businessId: businessId,
+      oid: oid,
+    );
+  }
+
+  static Future<bool> openVideoLink(String link, {bool off = false}) {
+    final target = BiliVideoLink.parse(link);
+    return target == null
+        ? Future.syncValue(false)
+        : routePush(target, selfHandle: true, off: off);
   }
 
   /// 路由跳转
@@ -156,26 +165,32 @@ abstract final class PiliScheme {
             // bilibili://video/{aid}/?comment_root_id=***&comment_secondary_id=***
             final queryParameters = uri.queryParameters;
             final (rootRpId, secondRpId) = parseCommentId(queryParameters);
-            final aid = uriDigitRegExp.firstMatch(path)?.group(1);
+            final aid =
+                uriDigitRegExp.firstMatch(path)?.group(1) ??
+                IdUtils.avRegex.firstMatch(path)?.group(1);
             final bvid = IdUtils.bvRegex.firstMatch(path)?.group(0);
             if (aid != null || bvid != null) {
-              final cid = queryParameters['cid'];
+              final cid = int.tryParse(queryParameters['cid'] ?? '');
               if (cid != null) {
                 PageUtils.toVideoPage(
                   aid: aid != null ? int.parse(aid) : null,
                   bvid: bvid,
-                  cid: int.parse(cid),
+                  cid: cid,
                   progress: _videoProgress(queryParameters),
                   off: off,
                   rootRpId: rootRpId,
                   secondRpId: secondRpId,
                 );
               } else {
+                final page = int.tryParse(queryParameters['page'] ?? '');
                 videoPush(
                   aid != null ? int.parse(aid) : null,
                   bvid,
                   off: off,
                   progress: _videoProgress(queryParameters),
+                  part:
+                      queryParameters['p'] ??
+                      (page == null || page < 0 ? null : (page + 1).toString()),
                   rootRpId: rootRpId,
                   secondRpId: secondRpId,
                 );
@@ -474,7 +489,7 @@ abstract final class PiliScheme {
     // https://m.bilibili.com/bangumi/play/ss39708
     // https | m.bilibili.com | /bangumi/play/ss39708
 
-    String host = uri.host;
+    final host = uri.host;
 
     void launchURL() {
       if (!selfHandle) {
@@ -482,23 +497,33 @@ abstract final class PiliScheme {
       }
     }
 
-    if (!host.contains(bilibili) && !host.contains(b23_tv)) {
+    if (!BiliVideoLink.isBilibiliHost(host) && host != b23_tv) {
       launchURL();
       return false;
     }
 
     // redirect
-    if (host.contains(b23_tv)) {
-      String? redirectUrl = await UrlUtils.parseRedirectUrl(uri.toString());
-      if (redirectUrl != null) {
-        uri = Uri.parse(redirectUrl);
-        host = uri.host;
+    if (host == b23_tv) {
+      final redirect = await UrlUtils.parseRedirectUrl(uri.toString());
+      final target = redirect == null ? null : Uri.tryParse(redirect);
+      if (target == null ||
+          target.userInfo.isNotEmpty ||
+          !(BiliVideoLink.isVideo(target) && target.scheme == 'bilibili' ||
+              (target.scheme == 'http' || target.scheme == 'https') &&
+                  BiliVideoLink.isBilibiliHost(target.host))) {
+        SmartDialog.showToast('无法解析 B 站短链接');
+        return true;
       }
-    }
-
-    if (!host.contains(bilibili)) {
-      launchURL();
-      return false;
+      final handled = await routePush(
+        target,
+        selfHandle: selfHandle,
+        off: off,
+        parameters: parameters,
+      );
+      if (!handled && selfHandle) {
+        SmartDialog.showToast('短链接没有可打开的页面');
+      }
+      return true;
     }
 
     final path = uri.path;

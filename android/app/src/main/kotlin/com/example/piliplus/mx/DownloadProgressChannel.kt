@@ -11,6 +11,7 @@ internal class DownloadProgressChannel : FlutterPlugin {
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         val app = binding.applicationContext
         channel = MethodChannel(binding.binaryMessenger, "com.example.piliplus/download_progress")
+        DownloadProgressService.onInvalidated = { channel.invokeMethod("invalidated", null) }
         channel.setMethodCallHandler { call, result ->
             if (call.method != "update") {
                 result.notImplemented()
@@ -27,13 +28,14 @@ internal class DownloadProgressChannel : FlutterPlugin {
                         running?.finish()
                     } else if (running != null) {
                         running.update(count, percent)
+                    } else if (DownloadProgressService.isCoolingDown) {
+                        result.success(false)
+                        return@setMethodCallHandler
                     } else if (!DownloadProgressService.starting) {
-                        intent.putExtra(DownloadProgressService.COUNT, count)
-                        intent.putExtra(DownloadProgressService.PERCENT, percent)
                         ContextCompat.startForegroundService(app, intent)
                         DownloadProgressService.starting = true
                     }
-                    result.success(null)
+                    result.success(true)
                 } catch (error: IllegalStateException) {
                     result.error("download_service_unavailable", error.message, null)
                 } catch (error: SecurityException) {
@@ -45,6 +47,7 @@ internal class DownloadProgressChannel : FlutterPlugin {
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         channel.setMethodCallHandler(null)
+        DownloadProgressService.onInvalidated = null
         DownloadProgressService.desiredCount = 0
         DownloadProgressService.active?.finish()
     }

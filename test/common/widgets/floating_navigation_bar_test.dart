@@ -82,6 +82,24 @@ void main() {
       )
       .dx;
 
+  testWidgets('six narrow destinations remain inside the available width', (
+    tester,
+  ) async {
+    const compact = ['首页', '动态', '会员购', '离线缓存', '观影统计', '我的'];
+    await showBar(tester, width: 240, order: compact);
+    expect(tester.getSize(find.byType(SurfaceMaterial)), const Size(240, 64));
+    for (final label in compact) {
+      final text = tester.widget<Text>(find.text(label));
+      expect(text.maxLines, 1);
+      expect(text.overflow, TextOverflow.ellipsis);
+    }
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+    expect(taps, [5]);
+    expect(indicator(tester).center.dx, closeTo(target(tester, '我的'), .001));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'first display has one correctly placed unchanged-size indicator',
     (tester) async {

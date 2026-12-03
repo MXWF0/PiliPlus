@@ -3,9 +3,36 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('theme change before the first paint still applies', (
+    tester,
+  ) async {
+    var applied = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.light(),
+        builder: (_, child) =>
+            ThemeReveal(key: ThemeReveal.appKey, child: child!),
+        home: Builder(
+          builder: (_) {
+            ThemeReveal.change(.dark, () => applied++);
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    expect(applied, 1);
+    final reveal = find
+        .descendant(of: find.byType(ThemeReveal), matching: find.byType(Stack))
+        .first;
+    expect(tester.widget<Stack>(reveal).children, hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a second switch applies immediately during a reveal', (
     tester,
   ) async {
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetDevicePixelRatio);
     final mode = ValueNotifier(ThemeMode.light);
     addTearDown(mode.dispose);
     var applied = 0;

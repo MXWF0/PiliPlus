@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert' show jsonDecode, jsonEncode;
-import 'dart:io' show Directory, File;
+import 'dart:io' show Directory, File, Platform;
+import 'dart:math' as math;
 
 import 'package:PiliPlus/grpc/dm.dart';
 import 'package:PiliPlus/http/download.dart';
@@ -159,7 +160,9 @@ class DownloadService extends GetxService {
     for (final cid in _pool.scheduled.toList()) {
       _pool.remove(cid);
     }
-    _notification.update(0, null);
+    _notification
+      ..update(0, null)
+      ..dispose();
     super.onClose();
   }
 
@@ -220,20 +223,21 @@ class DownloadService extends GetxService {
     return result;
   }
 
-  void downloadVideo({
+  Future<bool> downloadVideo({
     required Part page,
     VideoDetailData? videoDetail,
     ugc.EpisodeItem? videoArc,
     required VideoQuality videoQuality,
     AudioQuality? audioQuality,
     SeasonInfo? seasonInfo,
+    bool background = false,
   }) {
     final cid = page.cid!;
     if (downloadList.indexWhere((e) => e.cid == cid) != -1) {
-      return;
+      return Future.value(true);
     }
     if (waitDownloadQueue.indexWhere((e) => e.cid == cid) != -1) {
-      return;
+      return Future.value(true);
     }
     final pageData = PageInfo(
       cid: cid,
@@ -281,22 +285,23 @@ class DownloadService extends GetxService {
       pageData: pageData,
       seasonInfo: seasonInfo,
     );
-    _createDownload(entry);
+    return _createDownload(entry, background: background);
   }
 
-  void downloadBangumi({
+  Future<bool> downloadBangumi({
     required int index,
     required PgcInfoModel pgcItem,
     required pgc.EpisodeItem episode,
     required VideoQuality quality,
     AudioQuality? audioQuality,
+    bool background = false,
   }) {
     final cid = episode.cid!;
     if (downloadList.indexWhere((e) => e.cid == cid) != -1) {
-      return;
+      return Future.value(true);
     }
     if (waitDownloadQueue.indexWhere((e) => e.cid == cid) != -1) {
-      return;
+      return Future.value(true);
     }
     final currentTime = DateTime.now().millisecondsSinceEpoch;
     final source = SourceInfo(
@@ -352,29 +357,33 @@ class DownloadService extends GetxService {
       ownerName: pgcItem.upInfo?.uname,
       pageData: null,
     );
-    _createDownload(entry);
+    return _createDownload(entry, background: background);
   }
 
-  Future<void> _createDownload(BiliDownloadEntryInfo entry) =>
-      _entryChanges.synchronized(() async {
-        if (waitDownloadQueue.any((item) => item.cid == entry.cid) ||
-            downloadList.any((item) => item.cid == entry.cid)) {
-          return;
-        }
-        try {
-          final entryDir = await _getDownloadEntryDir(entry);
-          entry
-            ..pageDirPath = entryDir.parent.path
-            ..entryDirPath = entryDir.path
-            ..status = DownloadStatus.wait;
-          await _updateBiliDownloadEntryJson(entry);
-          waitDownloadQueue.add(entry);
-          queueDownload(entry);
-        } on Exception catch (error, stack) {
-          Utils.reportError(error, stack);
-          SmartDialog.showToast('无法创建缓存任务，请检查存储空间');
-        }
-      });
+  Future<bool> _createDownload(
+    BiliDownloadEntryInfo entry, {
+    required bool background,
+  }) => _entryChanges.synchronized(() async {
+    if (waitDownloadQueue.any((item) => item.cid == entry.cid) ||
+        downloadList.any((item) => item.cid == entry.cid)) {
+      return true;
+    }
+    try {
+      final entryDir = await _getDownloadEntryDir(entry);
+      entry
+        ..pageDirPath = entryDir.parent.path
+        ..entryDirPath = entryDir.path
+        ..status = DownloadStatus.wait;
+      await _updateBiliDownloadEntryJson(entry);
+      waitDownloadQueue.add(entry);
+      queueDownload(entry, requestPermission: !background);
+      return true;
+    } on Exception catch (error, stack) {
+      Utils.reportError(error, stack);
+      if (!background) SmartDialog.showToast('无法创建缓存任务，请检查存储空间');
+      return false;
+    }
+  });
 
   Future<Directory> _getDownloadEntryDir(BiliDownloadEntryInfo entry) async {
     late final String dirName;
@@ -396,17 +405,22 @@ class DownloadService extends GetxService {
   }
 
   static Future<String> _getDownloadPath() async {
-    final dir = Directory(downloadPath);
+    final dir = Directory(
+      Platform.isAndroid ? await PathUtils.androidDownloadPath : downloadPath,
+    );
     if (!dir.existsSync()) {
       await dir.create(recursive: true);
     }
     return dir.path;
   }
 
-  void queueDownload(BiliDownloadEntryInfo entry) {
+  void queueDownload(
+    BiliDownloadEntryInfo entry, {
+    bool requestPermission = true,
+  }) {
     if (entry.isCompleted || _pool.contains(entry.cid)) return;
     entry.status = _pool.allowed ? .wait : .waitWifi;
-    _notification.requestPermission();
+    if (requestPermission) _notification.requestPermission();
     _pool.enqueue(entry.cid, (token) => _startDownload(entry, token));
     if (!_pool.allowed) SmartDialog.showToast('连接 Wi-Fi 后开始缓存');
   }
@@ -423,21 +437,27 @@ class DownloadService extends GetxService {
     );
     if (isUpdate || !danmakuFile.existsSync()) {
       try {
-        final seg = (entry.totalTimeMilli / DmUtils.segLength).ceil();
-        if (seg <= 0) {
-          throw StateError('Invalid danmaku segment count: $seg');
-        }
+        if (token?.isCancelled == true) return false;
+        final seg = math.max(
+          1,
+          (entry.totalTimeMilli / DmUtils.segLength).ceil(),
+        );
 
         final danmaku = (await DmGrpc.dmSegMobile(
           cid: cid,
           segmentIndex: 1,
+          cancelToken: token,
         )).data;
         for (var start = 2; start <= seg; start += _maxDanmakuConcurrency) {
           if (token?.isCancelled == true) return false;
           final end = start + _maxDanmakuConcurrency - 1;
           final responses = await Future.wait([
             for (var index = start; index <= seg && index <= end; index++)
-              DmGrpc.dmSegMobile(cid: cid, segmentIndex: index),
+              DmGrpc.dmSegMobile(
+                cid: cid,
+                segmentIndex: index,
+                cancelToken: token,
+              ),
           ]);
           for (final response in responses) {
             danmaku.elems.addAll(response.data.elems);
@@ -458,6 +478,7 @@ class DownloadService extends GetxService {
 
   Future<bool> _downloadCover({
     required BiliDownloadEntryInfo entry,
+    required CancelToken token,
   }) async {
     try {
       final filePath = path.join(entry.entryDirPath, PathUtils.coverName);
@@ -467,13 +488,15 @@ class DownloadService extends GetxService {
       final file = (await CacheManager.manager.getFileFromCache(
         entry.cover,
       ))?.file;
+      if (token.isCancelled) return false;
       if (file != null) {
         await file.copy(filePath);
       } else {
-        await Request.dio.download(entry.cover, filePath);
+        await Request.dio.download(entry.cover, filePath, cancelToken: token);
       }
       return true;
-    } catch (_) {
+    } catch (error, stack) {
+      if (!token.isCancelled) Utils.reportError(error, stack);
       return false;
     }
   }
@@ -486,11 +509,16 @@ class DownloadService extends GetxService {
     }
   }
 
-  Future<bool> updateUgcSegments(BiliDownloadEntryInfo entry) async {
+  Future<bool> updateUgcSegments(
+    BiliDownloadEntryInfo entry, {
+    CancelToken? token,
+  }) async {
     final res = await SponsorBlock.getSkipSegments(
       bvid: entry.bvid,
       cid: entry.pageData!.cid,
+      cancelToken: token,
     );
+    if (token?.isCancelled == true) return false;
     if (res case Success(:final response)) {
       if (response.isNotEmpty) {
         entry.segments = response;
@@ -541,14 +569,19 @@ class DownloadService extends GetxService {
     return false;
   }
 
-  Future<bool> updatePlayInfo(BiliDownloadEntryInfo entry) async {
+  Future<bool> updatePlayInfo(
+    BiliDownloadEntryInfo entry, {
+    CancelToken? token,
+  }) async {
     try {
       final pageData = entry.pageData;
       if (pageData == null) return true;
       final res = await VideoHttp.playInfo(
         bvid: entry.bvid,
         cid: pageData.cid,
+        cancelToken: token,
       );
+      if (token?.isCancelled == true) return false;
       if (res case Success(:final response)) {
         bool needsUpdate = false;
 
@@ -565,9 +598,11 @@ class DownloadService extends GetxService {
                     (await DmGrpc.dmView(
                       entry.avid,
                       pageData.cid,
+                      cancelToken: token,
                     )).dataOrNull,
                   )
                 : null);
+        if (token?.isCancelled == true) return false;
 
         if (subtitles != null && subtitles.isNotEmpty) {
           entry.subtitles = subtitles
@@ -575,7 +610,7 @@ class DownloadService extends GetxService {
               .toList();
           needsUpdate = true;
           await Future.wait(
-            subtitles.map((sub) => _downloadSubtitle(entry, sub)),
+            subtitles.map((sub) => _downloadSubtitle(entry, sub, token)),
           );
         }
 
@@ -595,10 +630,14 @@ class DownloadService extends GetxService {
   Future<void> _downloadSubtitle(
     BiliDownloadEntryInfo entry,
     Subtitle sub,
+    CancelToken? token,
   ) async {
     try {
-      final bytes = await SubtitleUtils.getSubtitle(sub.subtitleUrl!);
-      if (bytes == null) return;
+      final bytes = await SubtitleUtils.getSubtitle(
+        sub.subtitleUrl!,
+        cancelToken: token,
+      );
+      if (bytes == null || token?.isCancelled == true) return;
       final file = File(sub.toPath(entry.entryDirPath));
       if (!file.existsSync()) await file.create(recursive: true);
       await file.writeAsBytes(bytes);
@@ -704,6 +743,7 @@ class DownloadService extends GetxService {
         ep: entry.ep,
         source: entry.source,
         pageData: entry.pageData,
+        cancelToken: token,
       );
       if (token.isCancelled) return;
 
@@ -712,36 +752,45 @@ class DownloadService extends GetxService {
       await Future.wait([
         File(path.join(videoDir.path, _indexFile))
             .writeAsString(jsonEncode(media.toJson())),
-        _downloadCover(entry: entry),
-        if (cachePlayInfo) updatePlayInfo(entry),
+        _downloadCover(entry: entry, token: token),
+        if (cachePlayInfo) updatePlayInfo(entry, token: token),
         if (entry.pageData != null && Pref.enableSponsorBlock)
-          updateUgcSegments(entry),
+          updateUgcSegments(entry, token: token),
       ]);
       if (token.isCancelled) return;
       final (tracks, width, height) = switch (media) {
-        Type1(:final segmentList) => (
-          [
-            (
-              segmentList.first.url,
-              segmentList.first.backupUrls,
-              PathUtils.videoNameType1,
-            ),
-          ],
-          null,
-          null,
-        ),
+        Type1(
+          :final segmentList,
+          :final quality,
+          :final format,
+          :final videoCodecId,
+        ) =>
+          (
+            [
+              (
+                segmentList.first.url,
+                segmentList.first.backupUrls,
+                PathUtils.videoNameType1,
+                'mp4:$quality:$format:$videoCodecId:${segmentList.first.order}:${segmentList.first.bytes}',
+              ),
+            ],
+            null,
+            null,
+          ),
         Type2(:final video, :final audio) => (
           [
             (
               video.first.baseUrl,
               video.first.backupUrl ?? const <String>[],
               PathUtils.videoNameType2,
+              'video:${video.first.id}:${video.first.codecid}:${video.first.bandwidth}',
             ),
             if (audio != null && audio.isNotEmpty)
               (
                 audio.first.baseUrl,
                 audio.first.backupUrl ?? const <String>[],
                 PathUtils.audioNameType2,
+                'audio:${audio.first.id}:${audio.first.codecid}:${audio.first.bandwidth}',
               ),
           ],
           video.first.width,
@@ -763,16 +812,19 @@ class DownloadService extends GetxService {
       final received = List<int>.filled(tracks.length, 0);
       final sizes = List<int>.filled(tracks.length, 0);
       final transferToken = CancelToken();
-      token.whenCancel.then(transferToken.cancel);
+      final cancellation = token.whenCancel.asStream().listen(
+        transferToken.cancel,
+      );
       _setStatus(entry, .downloading);
       failure = .failDownload;
       Future<void> transferTrack(int index) async {
-        final (url, backup, name) = tracks[index];
+        final (url, backup, name, trackId) = tracks[index];
         try {
           await DownloadManager.transfer(
             url: url,
             backupUrls: backup,
             path: path.join(videoDir.path, name),
+            trackId: '${entry.cid}:$trackId',
             token: transferToken,
             limiter: _rateLimiter,
             onReceiveProgress: (bytes, total) {
@@ -801,10 +853,14 @@ class DownloadService extends GetxService {
         }
       }
 
-      await Future.wait([
-        transferTrack(0),
-        if (tracks.length > 1) transferTrack(1),
-      ]);
+      try {
+        await Future.wait([
+          transferTrack(0),
+          if (tracks.length > 1) transferTrack(1),
+        ]);
+      } finally {
+        await cancellation.cancel();
+      }
       if (token.isCancelled) return;
       entry.isCompleted = true;
       try {

@@ -142,6 +142,8 @@ class DlnaRemoteController extends ChangeNotifier {
   bool _polling = false;
   bool _disposed = false;
   int _revision = 0;
+  int _pollFailures = 0;
+  int _pollCooldownTicks = 0;
 
   bool get canSeek => !request.live && duration > Duration.zero;
   bool get playing => transport == 'PLAYING';
@@ -150,7 +152,11 @@ class DlnaRemoteController extends ChangeNotifier {
 
   Future<void> connect() async {
     final started = await _command('无法开始投屏', () => _open(media));
-    if (started && !_disposed && _lifecycle == null) {
+    if (started) await _startPolling();
+  }
+
+  Future<void> _startPolling() async {
+    if (!_disposed && _lifecycle == null) {
       _lifecycle = AppLifecycleListener(onStateChange: _syncPolling);
       await _syncPolling(WidgetsBinding.instance.lifecycleState);
     }
@@ -166,7 +172,14 @@ class DlnaRemoteController extends ChangeNotifier {
       return;
     }
     if (_timer != null) return;
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => poll());
+    _pollCooldownTicks = 0;
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (_pollCooldownTicks > 0) {
+        _pollCooldownTicks--;
+      } else {
+        poll();
+      }
+    });
     await poll();
   }
 
@@ -187,10 +200,12 @@ class DlnaRemoteController extends ChangeNotifier {
   }
 
   Future<void> changeSource({int? episode, int? quality}) async {
+    final resolve = request.resolve;
+    if (resolve == null) return;
     final nextEpisode = episode ?? this.episode;
     final nextQuality = quality ?? this.quality;
-    await _command('无法切换投屏内容', () async {
-      final next = await request.resolve!(nextEpisode, nextQuality);
+    final started = await _command('无法切换投屏内容', () async {
+      final next = await resolve(nextEpisode, nextQuality);
       if (_disposed) return;
       if (next == null) throw const FormatException('服务端没有可投屏地址');
       await _open(next);
@@ -199,6 +214,7 @@ class DlnaRemoteController extends ChangeNotifier {
       this.episode = nextEpisode;
       this.quality = nextQuality;
     });
+    if (started) await _startPolling();
   }
 
   Future<void> poll() async {
@@ -230,8 +246,11 @@ class DlnaRemoteController extends ChangeNotifier {
           next.position == null &&
           next.volume == null) {
         error ??= '暂时无法读取设备状态';
+        if (_pollFailures < 3) _pollFailures++;
+        _pollCooldownTicks = (1 << _pollFailures) - 1;
       } else {
-        if (error == '暂时无法读取设备状态') error = null;
+        error = null;
+        _pollFailures = _pollCooldownTicks = 0;
         duration = next.duration ?? duration;
         position = next.position ?? position;
         transport = next.transport ?? transport;
@@ -274,13 +293,14 @@ class DlnaRemoteController extends ChangeNotifier {
   }
 
   void previewSeek(Duration next) {
-    if (busy) return;
+    if (_disposed || busy) return;
     ++_revision;
     _seekDraft = next;
     notifyListeners();
   }
 
   Future<void> seek(Duration next) async {
+    if (_disposed || busy) return;
     final target = Duration(
       milliseconds: next.inMilliseconds.clamp(0, duration.inMilliseconds),
     );
@@ -296,13 +316,14 @@ class DlnaRemoteController extends ChangeNotifier {
   }
 
   void previewVolume(int next) {
-    if (busy) return;
+    if (_disposed || busy) return;
     ++_revision;
     _volumeDraft = next;
     notifyListeners();
   }
 
   Future<void> setVolume(int next) async {
+    if (_disposed || busy) return;
     _volumeDraft = next;
     await _command('电视未能调整音量', () async {
       DlnaStatusXml.checkCommand(await device.volume(next));

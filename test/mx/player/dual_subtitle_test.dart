@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:PiliPlus/mx/player/dual_subtitle.dart';
@@ -8,6 +9,25 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:media_kit/media_kit.dart' as media;
+
+class _SubtitleStream extends Fake implements media.PlayerStream {
+  final positions = StreamController<Duration>.broadcast(sync: true);
+
+  @override
+  Stream<Duration> get position => positions.stream;
+
+  @override
+  Stream<media.Subtitle> get subtitle => const Stream.empty();
+}
+
+class _SubtitlePlayer extends Fake implements media.Player {
+  @override
+  final _SubtitleStream stream = _SubtitleStream();
+
+  @override
+  final state = media.PlayerState();
+}
 
 void main() {
   test('auto picks a different language and explicit, off and same-track modes work', () {
@@ -17,6 +37,43 @@ void main() {
     expect(DualSubtitle.secondaryIndex(1, 1, languages), 0);
     expect(DualSubtitle.secondaryIndex(1, 0, languages), 0);
     expect(DualSubtitle.secondaryIndex(0, -1, languages), 0);
+    expect(DualSubtitle.secondaryIndex(1, -1, ['zh', '', 'local', 'en']), 4);
+    expect(DualSubtitle.secondaryIndex(1, 3, ['zh', '', 'local', 'en']), 3);
+  });
+
+  testWidgets('unchanged cue text does not rebuild the overlay lines', (
+    tester,
+  ) async {
+    final player = _SubtitlePlayer();
+    addTearDown(player.stream.positions.close);
+    final timeline = SubtitleTimeline.parse(
+      '00:00:01.000 --> 00:00:02.000\nEnglish',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DualSubtitleOverlay(
+          player: player,
+          timeline: timeline,
+          configuration: const SubtitleViewConfiguration(),
+          delay: 0,
+          secondaryAbove: false,
+          onUpdatePadding: null,
+        ),
+      ),
+    );
+    player.stream.positions.add(const Duration(milliseconds: 1100));
+    await tester.pump();
+    final lines = tester.widget<DualSubtitleLines>(
+      find.byType(DualSubtitleLines),
+    );
+    expect(lines.secondary, 'English');
+    player.stream.positions.add(const Duration(milliseconds: 1200));
+    player.stream.positions.add(const Duration(milliseconds: 1300));
+    await tester.pump();
+    expect(tester.widget(find.byType(DualSubtitleLines)), same(lines));
+    player.stream.positions.add(const Duration(seconds: 3));
+    await tester.pump();
+    expect(find.text('English'), findsNothing);
   });
 
   test(

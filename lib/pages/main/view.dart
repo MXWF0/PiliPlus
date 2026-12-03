@@ -368,17 +368,22 @@ class _MainAppState extends PopScopeState<MainApp>
     Widget? bottomNav;
     final EdgeInsets padding;
     if (_mainController.useBottomNav) {
-      final mallKeyboard =
-          destinations[_mainController.selectedIndex.value] ==
-              NavigationBarType.mall &&
-          MediaQuery.viewInsetsOf(context).bottom > 0;
-      bottomNav = mallKeyboard ? null : _bottomNav;
-      if (bottomNav != null) {
-        bottomNav = MediaQuery.removePadding(
-          context: context,
-          removeTop: true,
-          child: bottomNav,
-        );
+      if (_bottomNav case final navigation?) {
+        bottomNav = Obx(() {
+          final mallSelected =
+              destinations[_mainController.selectedIndex.value] ==
+              NavigationBarType.mall;
+          return Builder(
+            builder: (context) =>
+                mallSelected && MediaQuery.viewInsetsOf(context).bottom > 0
+                ? const SizedBox.shrink()
+                : MediaQuery.removePadding(
+                    context: context,
+                    removeTop: true,
+                    child: navigation,
+                  ),
+          );
+        });
       }
       padding = EdgeInsets.only(left: _padding.left, right: _padding.right);
     } else {

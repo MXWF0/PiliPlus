@@ -137,6 +137,7 @@ class _HotPageState extends State<HotPage>
                     controller.onLoadMore();
                   }
                   return VideoCardH(
+                    isHomeFeed: true,
                     videoItem: response[index],
                     onRemove: () => controller.loadingState
                       ..value.data!.removeAt(index)

@@ -5,6 +5,7 @@ import 'package:PiliPlus/common/widgets/flutter/text_field/text_field.dart'
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:PiliPlus/common/widgets/view_insets_safe_area.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 
 void main() {
   testWidgets(
@@ -59,7 +60,7 @@ void main() {
         tester.getCenter(find.byKey(const ValueKey('sheet-blank'))),
       );
       await tester.pump();
-      expect(tester.testTextInput.isVisible, isFalse);
+      expect(tester.testTextInput.isVisible, !PlatformUtils.isMobile);
       expect(find.text('确认'), findsOneWidget);
       tester.view.viewInsets = FakeViewPadding.zero;
       await tester.pumpAndSettle();
@@ -72,7 +73,7 @@ void main() {
   );
 
   testWidgets(
-    'a blank tap dismisses the keyboard without affecting input switches, buttons or scrolling',
+    'only mobile blank taps dismiss the keyboard, while buttons and scrolling preserve focus',
     (tester) async {
       final standard = FocusNode();
       final rich = FocusNode();
@@ -124,8 +125,8 @@ void main() {
 
       await tester.tapAt(tester.getCenter(find.byKey(blank)));
       await tester.pump();
-      expect(rich.hasFocus, isFalse);
-      expect(tester.testTextInput.isVisible, isFalse);
+      expect(rich.hasFocus, !PlatformUtils.isMobile);
+      expect(tester.testTextInput.isVisible, !PlatformUtils.isMobile);
     },
   );
 

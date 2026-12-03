@@ -93,11 +93,24 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
     videoDetail.value.title = Get.arguments['title'] ?? '';
   }
 
+  int _detailGeneration = 0;
+
   // 获取视频简介&分p
   @override
   Future<void> queryVideoIntro() async {
     queryVideoTags();
-    final res = await VideoHttp.videoIntro(bvid: bvid);
+    final generation = ++_detailGeneration;
+    final mediaBvid = bvid;
+    final prefetch = videoDetailCtr.takeNextEpisodeDetail();
+    final detail = prefetch == null ? null : await prefetch;
+    if (isClosed || generation != _detailGeneration || mediaBvid != bvid) {
+      return;
+    }
+    final res = detail != null
+        ? Success(detail)
+        : await (videoDetailCtr.tapPrefetch?.takeDetail(mediaBvid) ??
+              VideoHttp.videoIntro(bvid: mediaBvid));
+    if (isClosed || generation != _detailGeneration) return;
     if (res case Success(:final response)) {
       if (response.redirectUrl != null &&
           videoDetailCtr.epId == null &&
@@ -667,88 +680,78 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
     }
   }
 
+  @override
+  BaseEpisodeItem? get nextPrefetchEpisode => _nextEpisode().episode;
+
   /// 列表循环或者顺序播放时，自动播放下一个
   @override
   bool nextPlay({bool skipPart = false}) {
-    try {
-      final List<BaseEpisodeItem> episodes = <BaseEpisodeItem>[];
-      bool isPart = false;
-      final videoDetail = this.videoDetail.value;
-
-      // part -> playall -> season
-      if (!skipPart && videoDetail.hasParts) {
-        isPart = true;
-        final List<Part> pages = videoDetail.pages!;
-        episodes.addAll(pages);
-      } else if (videoDetailCtr.isPlayAll) {
-        episodes.addAll(videoDetailCtr.mediaList);
-      } else if (videoDetail.ugcSeason != null) {
-        for (final section in videoDetail.ugcSeason!.sections!) {
-          episodes.addAll(section.episodes!);
-        }
-      }
-
-      final PlayRepeat playRepeat =
-          videoDetailCtr.plPlayerController.playRepeat;
-
-      if (episodes.isEmpty) {
-        if (playRepeat == PlayRepeat.listCycle) {
-          videoDetailCtr.plPlayerController.play(repeat: true);
-          return true;
-        }
-        if (playRepeat == PlayRepeat.autoPlayRelated &&
-            videoDetailCtr.plPlayerController.showRelatedVideo) {
-          return playRelated();
-        }
-        return false;
-      }
-
-      final targetCid = skipPart ? seasonCid : this.cid.rawValue;
-      final currIndex = episodes.indexWhere((e) => e.cid == targetCid);
-
-      int nextIndex = currIndex + 1;
-
-      if (!isPart &&
-          videoDetailCtr.isPlayAll &&
-          currIndex == episodes.length - 2) {
-        videoDetailCtr.getMediaList();
-      }
-
-      // 列表循环
-      if (nextIndex >= episodes.length) {
-        if (isPart &&
-            (videoDetailCtr.isPlayAll || videoDetail.ugcSeason != null)) {
-          return nextPlay(skipPart: true);
-        }
-
-        if (playRepeat == PlayRepeat.listCycle) {
-          nextIndex = 0;
-        } else if (playRepeat == PlayRepeat.autoPlayRelated &&
-            videoDetailCtr.plPlayerController.showRelatedVideo) {
-          return playRelated();
-        } else {
-          return false;
-        }
-      }
-
-      int? cid = episodes[nextIndex].cid;
-      while (cid == null) {
-        nextIndex++;
-        if (nextIndex >= episodes.length) {
-          return false;
-        }
-        cid = episodes[nextIndex].cid;
-      }
-
-      if (cid != this.cid.value) {
-        onChangeEpisode(episodes[nextIndex]);
-        return true;
-      } else {
-        return false;
-      }
-    } catch (_) {
-      return false;
+    final (:episode, :loadMore, :atEnd, :empty) = _nextEpisode(
+      skipPart: skipPart,
+    );
+    if (loadMore) videoDetailCtr.getMediaList();
+    if (episode != null) {
+      onChangeEpisode(episode);
+      return true;
     }
+    final player = videoDetailCtr.plPlayerController;
+    if (empty && player.playRepeat == .listCycle) {
+      player.play(repeat: true);
+      return true;
+    }
+    return atEnd &&
+        player.playRepeat == .autoPlayRelated &&
+        player.showRelatedVideo &&
+        playRelated();
+  }
+
+  ({
+    BaseEpisodeItem? episode,
+    bool loadMore,
+    bool atEnd,
+    bool empty,
+  })
+  _nextEpisode({bool skipPart = false}) {
+    final detail = videoDetail.value;
+    final isPart = !skipPart && detail.hasParts;
+    final episodes = isPart
+        ? detail.pages!
+        : videoDetailCtr.isPlayAll
+        ? videoDetailCtr.mediaList
+        : <BaseEpisodeItem>[
+            if (detail.ugcSeason case final season?)
+              for (final section in season.sections!) ...section.episodes!,
+          ];
+    if (episodes.isEmpty) {
+      return (episode: null, loadMore: false, atEnd: true, empty: true);
+    }
+
+    final currentCid = cid.rawValue;
+    final targetCid = skipPart ? seasonCid : currentCid;
+    final index = episodes.indexWhere((episode) => episode.cid == targetCid);
+    final loadMore =
+        !isPart && videoDetailCtr.isPlayAll && index == episodes.length - 2;
+    var nextIndex = index + 1;
+    if (nextIndex >= episodes.length) {
+      if (isPart && (videoDetailCtr.isPlayAll || detail.ugcSeason != null)) {
+        return _nextEpisode(skipPart: true);
+      }
+      if (videoDetailCtr.plPlayerController.playRepeat != .listCycle) {
+        return (episode: null, loadMore: loadMore, atEnd: true, empty: false);
+      }
+      nextIndex = 0;
+    }
+    while (nextIndex < episodes.length) {
+      final episode = episodes[nextIndex++];
+      if (episode.cid == null) continue;
+      return (
+        episode: episode.cid == currentCid ? null : episode,
+        loadMore: loadMore,
+        atEnd: false,
+        empty: false,
+      );
+    }
+    return (episode: null, loadMore: loadMore, atEnd: false, empty: false);
   }
 
   bool playRelated() {

@@ -11,6 +11,7 @@ import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/utils/video_utils.dart';
 import 'package:collection/collection.dart';
+import 'package:dio/dio.dart';
 
 abstract final class DownloadHttp {
   static const String referer = "https://www.bilibili.com/";
@@ -21,6 +22,7 @@ abstract final class DownloadHttp {
     SourceInfo? source,
     PageInfo? pageData,
     EpInfo? ep,
+    CancelToken? cancelToken,
   }) async {
     final isLogin = Accounts.get(AccountType.video).isLogin;
     final res = await VideoHttp.videoUrl(
@@ -37,6 +39,7 @@ abstract final class DownloadHttp {
         _ => VideoType.ugc,
       },
       voiceBalance: true,
+      cancelToken: cancelToken,
     );
     if (res case Success(:final response)) {
       final dash = response.dash;

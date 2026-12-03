@@ -7,7 +7,7 @@ import 'package:PiliPlus/utils/accounts/account.dart';
 import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:PiliPlus/utils/path_utils.dart';
 import 'package:collection/collection.dart' show IterableExtension;
-import 'package:dio/dio.dart' show Options;
+import 'package:dio/dio.dart' show CancelToken, Options;
 
 enum SubtitleFormat implements EnumWithLabel {
   json('JSON'),
@@ -72,9 +72,13 @@ abstract final class SubtitleUtils {
     return sb.toString();
   }
 
-  static Future<Uint8List?> getSubtitle(String url) async {
+  static Future<Uint8List?> getSubtitle(
+    String url, {
+    CancelToken? cancelToken,
+  }) async {
     final res = await Request.dio.get<Uint8List>(
       url.http2https,
+      cancelToken: cancelToken,
       options: Options(
         responseType: .bytes,
         headers: Constants.baseHeaders,

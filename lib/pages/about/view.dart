@@ -14,6 +14,7 @@ import 'package:PiliPlus/common/widgets/dialog/export_import.dart';
 import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
+import 'package:PiliPlus/mx/config/config_bus.dart';
 import 'package:PiliPlus/pages/mall/cache_storage.dart';
 import 'package:PiliPlus/services/logger.dart';
 import 'package:PiliPlus/utils/accounts.dart';
@@ -386,6 +387,7 @@ Commit Hash: ${BuildConfig.commitHash}''',
                             GStorage.setting.clear(),
                             GStorage.video.clear(),
                           ]);
+                          MxConfigBus.instance.notifyAll();
                           SmartDialog.showToast('重置成功');
                         },
                         child: const Text('重置可导出的设置', style: style),

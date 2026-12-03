@@ -100,7 +100,7 @@ class _DLNAPageState extends State<DLNAPage> {
       _lastDeviceKey = key;
     });
     if (previous != null) {
-      if (previous.playing) await previous.playPause();
+      if (previous.playing) unawaited(previous.playPause());
       previous.dispose();
     }
     if (!mounted || _remote != remote) return;

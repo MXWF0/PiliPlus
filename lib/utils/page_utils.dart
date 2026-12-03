@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:math';
 
 import 'package:PiliPlus/common/widgets/motion/cover_motion.dart';
@@ -11,6 +12,8 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/search.dart';
 import 'package:PiliPlus/http/video.dart';
 import 'package:PiliPlus/models/common/image_preview_type.dart';
+import 'package:PiliPlus/mx/player/tap_playback_prefetch.dart';
+import 'package:PiliPlus/models/common/video/source_type.dart' as video_source;
 import 'package:PiliPlus/models/common/video/video_type.dart';
 import 'package:PiliPlus/models/dynamics/result.dart';
 import 'package:PiliPlus/models_new/pgc/pgc_info_model/episode.dart';
@@ -424,12 +427,13 @@ abstract final class PageUtils {
     }
   }
 
-  static void inAppWebview(
+  static Future<void> inAppWebview(
     String url, {
     bool off = false,
-  }) {
+  }) async {
+    if (await PiliScheme.openVideoLink(url, off: off)) return;
     if (Pref.openInBrowser) {
-      launchURL(url);
+      await launchURL(url, preferVideoRoute: false);
     } else {
       Get.offOrToNamed(
         '/webview',
@@ -443,8 +447,10 @@ abstract final class PageUtils {
   static Future<void> launchURL(
     String url, {
     LaunchMode mode = LaunchMode.externalApplication,
+    bool preferVideoRoute = true,
   }) async {
     try {
+      if (preferVideoRoute && await PiliScheme.openVideoLink(url)) return;
       final uri = Uri.parse(url);
       if (!await launchUrl(uri, mode: mode)) {
         SmartDialog.showToast('Could not launch $url');
@@ -538,6 +544,7 @@ abstract final class PageUtils {
 
   static Future<void>? toVideoPage({
     CoverTransitionData? coverTransition,
+    TapPlaybackPrefetch? prefetch,
     VideoType videoType = VideoType.ugc,
     int? aid,
     String? bvid,
@@ -574,6 +581,17 @@ abstract final class PageUtils {
       secondRpIdKey: ?secondRpId,
       ...?extraArguments,
     };
+    if (Platform.isAndroid &&
+        arguments['sourceType'] != video_source.SourceType.file) {
+      arguments[TapPlaybackPrefetch.argument] =
+          (prefetch ?? TapPlaybackPrefetch(arguments['bvid'] as String))
+            ..startRoute(
+              arguments['cid'] as int,
+              arguments['videoType'] as VideoType,
+              arguments['epId'] as int?,
+              arguments['seasonId'] as int?,
+            );
+    }
     return PageUtils.toDupNamed('/videoV', arguments: arguments, off: off);
   }
 

@@ -411,6 +411,33 @@ void main() {
     },
   );
 
+  testWidgets(
+    'reversal before the first animation tick completes immediately',
+    (tester) async {
+      final selected = ValueNotifier(0);
+      addTearDown(selected.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ValueListenableBuilder(
+            valueListenable: selected,
+            builder: (_, value, _) => MxDestinationView(
+              destinations: const [0, 1],
+              selected: value,
+              builder: (_, destination) => Text('page $destination'),
+            ),
+          ),
+        ),
+      );
+      selected.value = 1;
+      await tester.pump();
+      selected.value = 0;
+      await tester.pump();
+      expect(find.text('page 0'), findsOneWidget);
+      expect(find.text('page 1'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test('web history consumes back before changing the selected tab', () async {
     final controller = MainController()..setNavBarConfig();
     final mallIndex = controller.navigationBars.indexOf(NavigationBarType.mall);

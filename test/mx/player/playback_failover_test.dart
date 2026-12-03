@@ -4,6 +4,123 @@ import 'package:PiliPlus/mx/player/playback_failover.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('opening buffer edges do not count as stalls after opening', (
+    tester,
+  ) async {
+    final actions = <PlaybackRecovery>[];
+    final failover =
+        PlaybackFailoverController(
+            allowSoftware: () => false,
+            allowLines: () => true,
+            onRecovery: (action) async => actions.add(action),
+          )
+          ..reset('live', 2)
+          ..beginOpening()
+          ..setActive(true);
+    for (var i = 0; i < 3; i++) {
+      failover
+        ..bufferingChanged(true)
+        ..bufferingChanged(false);
+    }
+    failover
+      ..finishOpening(buffering: false)
+      ..bufferingChanged(true);
+    expect(actions, isEmpty);
+    await tester.pump(const Duration(seconds: 11));
+    expect(actions, [PlaybackRecovery.nextLine]);
+    failover.setActive(false);
+  });
+
+  testWidgets('opening defers both hardware and network errors in order', (
+    tester,
+  ) async {
+    final actions = <PlaybackRecovery>[];
+    final fallback = Completer<void>();
+    final failover =
+        PlaybackFailoverController(
+            allowSoftware: () => true,
+            allowLines: () => true,
+            onRecovery: (action) async {
+              actions.add(action);
+              if (action == .software) await fallback.future;
+            },
+          )
+          ..reset('track', 2)
+          ..beginOpening()
+          ..setActive(true)
+          ..bufferingChanged(true)
+          ..error('Hardware decoder failed')
+          ..error('HTTP error 403');
+    await tester.pump(const Duration(seconds: 11));
+    expect(actions, isEmpty);
+    failover.finishOpening(buffering: false);
+    expect(actions, [PlaybackRecovery.software]);
+    fallback.complete();
+    await tester.pump();
+    expect(actions, [PlaybackRecovery.software, PlaybackRecovery.nextLine]);
+    failover.setActive(false);
+  });
+
+  testWidgets('reloading an exhausted source starts at the first line again', (
+    tester,
+  ) async {
+    final actions = <PlaybackRecovery>[];
+    final failover =
+        PlaybackFailoverController(
+            allowSoftware: () => true,
+            allowLines: () => true,
+            cooldown: Duration.zero,
+            onRecovery: (action) async => actions.add(action),
+          )
+          ..reset(1, 2)
+          ..setActive(true)
+          ..error('HTTP error 403');
+    await tester.pump();
+    failover.error('connection timed out');
+    await tester.pump();
+    expect(actions, [PlaybackRecovery.nextLine, PlaybackRecovery.exhausted]);
+    failover
+      ..restart()
+      ..setActive(true);
+    expect(failover.line, 0);
+    failover.error('HTTP error 403');
+    expect(actions.last, PlaybackRecovery.nextLine);
+  });
+
+  testWidgets('a single live line still requests a broadcast check', (
+    tester,
+  ) async {
+    final actions = <PlaybackRecovery>[];
+    final failover =
+        PlaybackFailoverController(
+            allowSoftware: () => false,
+            allowLines: () => false,
+            checkExhausted: () => true,
+            onRecovery: (action) async => actions.add(action),
+          )
+          ..reset('room', 1)
+          ..setActive(true)
+          ..error('connection timed out');
+    await tester.pump();
+    failover.error('connection timed out');
+    expect(actions, [PlaybackRecovery.exhausted]);
+  });
+
+  test('audio-only playback deduplicates the actual audio line', () {
+    const lines = [
+      (video: 'v1', audio: 'a1'),
+      (video: 'v2', audio: 'a1'),
+      (video: 'v2', audio: 'a2'),
+      (video: 'combined', audio: null),
+      (video: 'a1', audio: null),
+    ];
+    expect(distinctPlaybackLines(lines, audioOnly: false), lines);
+    expect(distinctPlaybackLines(lines, audioOnly: true), [
+      lines[0],
+      lines[2],
+      lines[3],
+    ]);
+  });
   testWidgets('hardware fallback runs once per media session', (tester) async {
     final actions = <PlaybackRecovery>[];
     final failover =

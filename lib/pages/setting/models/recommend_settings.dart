@@ -1,7 +1,9 @@
 import 'package:PiliPlus/http/video.dart';
+import 'package:PiliPlus/models/common/home_video_menu_action.dart';
 import 'package:PiliPlus/models/common/rcmd_source.dart';
 import 'package:PiliPlus/pages/rcmd/controller.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
+import 'package:PiliPlus/pages/setting/widgets/multi_select_dialog.dart';
 import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
 import 'package:PiliPlus/utils/recommend_filter.dart';
 import 'package:PiliPlus/utils/storage.dart';
@@ -18,6 +20,30 @@ List<SettingsModel> get recommendSettings => [
     getSubtitle: () => Pref.rcmdSource.label,
     leading: const Icon(Icons.swap_horiz_outlined),
     onTap: _showRcmdSourceDialog,
+  ),
+  NormalModel(
+    title: '首页视频菜单',
+    subtitle: '选择视频右下角菜单显示的操作',
+    leading: const Icon(Icons.more_vert),
+    onTap: (context, _) async {
+      final actions = await showDialog<Set<HomeVideoMenuAction>>(
+        context: context,
+        builder: (context) => MultiSelectDialog<HomeVideoMenuAction>(
+          title: '首页视频菜单',
+          initValues: Pref.homeVideoMenuActions,
+          values: {
+            for (final action in HomeVideoMenuAction.values)
+              action: action.label,
+          },
+        ),
+      );
+      if (actions != null) {
+        await GStorage.putSetting(
+          SettingBoxKey.homeVideoMenuActions,
+          actions.map((action) => action.name).toList(),
+        );
+      }
+    },
   ),
   SwitchModel(
     title: '保留首页推荐刷新',

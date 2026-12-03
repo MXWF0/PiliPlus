@@ -21,7 +21,8 @@ class NetworkSource extends DataSource {
   });
 
   final List<PlaybackLine> alternates;
-  final Future<bool> Function()? liveCheck;
+  // Null means the room was closed or replaced while checking.
+  final Future<bool?> Function()? liveCheck;
 }
 
 class FileSource extends DataSource {

@@ -1,0 +1,139 @@
+import 'dart:async';
+import 'dart:developer' as developer;
+import 'dart:ui' as ui;
+
+import 'package:flutter/widgets.dart';
+
+class PlaybackFrameHold extends ChangeNotifier {
+  static const fadeDuration = Duration(milliseconds: 140);
+  static const _captureBudget = Duration(milliseconds: 150);
+  static const _holdLimit = Duration(seconds: 3);
+
+  ui.Image? _frame;
+  bool _fading = false;
+  int _generation = 0;
+  Timer? _deadline, _fade;
+
+  ui.Image? get frame => _frame;
+  bool get fading => _fading;
+
+  Future<int?> capture(Future<ui.Image?> Function() screenshot) async {
+    final generation = ++_generation;
+    _fade?.cancel();
+    _deadline?.cancel();
+    if (_frame == null) {
+      var expired = false;
+      final captured = await Future<ui.Image?>.sync(screenshot)
+          .then(
+            (image) {
+              if (!expired && generation == _generation) return image;
+              image?.dispose();
+              return null;
+            },
+            onError: (Object error, StackTrace stack) {
+              developer.log(
+                'Playback frame capture failed',
+                error: error,
+                stackTrace: stack,
+              );
+              return null;
+            },
+          )
+          .timeout(
+            _captureBudget,
+            onTimeout: () {
+              expired = true;
+              return null;
+            },
+          );
+      if (captured == null) return null;
+      if (generation != _generation) {
+        captured.dispose();
+        return null;
+      }
+      _frame = captured;
+    }
+    _fading = false;
+    notifyListeners();
+    _deadline = Timer(_holdLimit, clear);
+    return generation;
+  }
+
+  void releaseOn(int generation, Future<void> firstFrame) {
+    unawaited(
+      firstFrame.then((_) {
+        if (generation != _generation || _frame == null) return;
+        _fading = true;
+        notifyListeners();
+        _fade = Timer(fadeDuration, clear);
+      }),
+    );
+  }
+
+  void clear() {
+    _generation++;
+    _deadline?.cancel();
+    _fade?.cancel();
+    final previous = _frame;
+    if (previous == null) return;
+    _frame = null;
+    _fading = false;
+    notifyListeners();
+    previous.dispose();
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    _deadline?.cancel();
+    _fade?.cancel();
+    _frame?.dispose();
+    _frame = null;
+    super.dispose();
+  }
+}
+
+class PlaybackFrameSurface extends StatelessWidget {
+  const PlaybackFrameSurface({
+    super.key,
+    required this.hold,
+    required this.aspectRatio,
+    required this.child,
+  });
+
+  final PlaybackFrameHold hold;
+  final double? aspectRatio;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: hold,
+    child: child,
+    builder: (context, video) {
+      final frame = hold.frame;
+      if (frame == null) return video!;
+      final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+      return Stack(
+        children: [
+          Positioned.fill(child: video!),
+          IgnorePointer(
+            child: AnimatedOpacity(
+              duration: PlaybackFrameHold.fadeDuration,
+              opacity: hold.fading ? 0 : 1,
+              child: RawImage(
+                image: frame,
+                fit: BoxFit.fill,
+                width:
+                    (aspectRatio == null
+                        ? frame.width.toDouble()
+                        : frame.height * aspectRatio!) /
+                    pixelRatio,
+                height: frame.height / pixelRatio,
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}

@@ -672,7 +672,7 @@ class WeekoSliderTile extends StatelessWidget {
   final double max;
   final int? divisions;
   final String? sliderLabel;
-  final ValueChanged<double> onChanged;
+  final ValueChanged<double>? onChanged;
   final ValueChanged<double>? onChangeEnd;
   final VoidCallback? onReset;
   final String? resetTooltip;
@@ -706,11 +706,11 @@ class WeekoSliderTile extends StatelessWidget {
         suffix: inputSuffix,
       ),
     );
-    if (result == null) return;
+    if (!context.mounted || result == null) return;
     final raw = ((result - inputOffset) / inputScale)
         .clamp(min, max)
         .toDouble();
-    onChanged(raw);
+    onChanged?.call(raw);
     onChangeEnd?.call(raw);
   }
 
@@ -746,7 +746,7 @@ class WeekoSliderTile extends StatelessWidget {
               Expanded(
                 child: Text(label, style: theme.textTheme.bodyMedium),
               ),
-              if (allowManualInput)
+              if (allowManualInput && onChanged != null)
                 Tooltip(
                   message: '点击手动输入',
                   child: Material(

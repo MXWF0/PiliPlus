@@ -3,6 +3,7 @@ import 'package:PiliPlus/common/widgets/motion/cover_motion.dart';
 import 'dart:io' show Platform;
 import 'dart:math';
 
+import 'package:PiliPlus/mx/player/next_episode_prefetch.dart';
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
@@ -194,7 +195,35 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   }
 
   void positionListener(Duration position) {
+    final previous = videoDetailController.playedTime;
     videoDetailController.playedTime = position;
+    if (!Platform.isAndroid || previous?.inSeconds == position.inSeconds) {
+      return;
+    }
+    final player = plPlayerController!;
+    if (!Pref.nextEpisodePrefetch ||
+        !isShowing ||
+        shutdownTimerService.isWaiting ||
+        videoDetailController.isFileSource ||
+        videoDetailController.graphVersion != null ||
+        player.playRepeat == .singleCycle ||
+        player.playRepeat == .pause) {
+      videoDetailController.cancelNextEpisodePrefetch();
+      return;
+    }
+    if (videoDetailController.videoState.value &&
+        !videoDetailController.isQuerying &&
+        player.playerStatus.isPlaying &&
+        !player.processing &&
+        !player.isSeeking.value &&
+        NextEpisodePrefetch.inWindow(
+          position,
+          Duration(milliseconds: player.durationInMilliseconds),
+        )) {
+      videoDetailController.prefetchNextEpisode(
+        introController.nextPrefetchEpisode,
+      );
+    }
   }
 
   @override
@@ -409,6 +438,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     introController.cancelTimer();
 
     videoDetailController
+      ..cancelNextEpisodePrefetch()
       ..videoState.value = false
       ..cancelBlockListener()
       ..playerStatus = plPlayerController?.playerStatus

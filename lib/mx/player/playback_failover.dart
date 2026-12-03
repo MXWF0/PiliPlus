@@ -2,6 +2,24 @@ import 'dart:async';
 
 typedef PlaybackLine = ({String video, String? audio});
 
+List<PlaybackLine> distinctPlaybackLines(
+  Iterable<PlaybackLine> lines, {
+  required bool audioOnly,
+}) {
+  final seen = <Object>{};
+  return lines
+      .where((line) {
+        final audio = line.audio;
+        return seen.add(
+          audioOnly
+              ? (audio == null || audio.isEmpty ? line.video : audio)
+              : line,
+        );
+      })
+      .take(5)
+      .toList();
+}
+
 enum PlaybackRecovery { software, nextLine, exhausted }
 
 class PlaybackFailoverController {
@@ -9,6 +27,7 @@ class PlaybackFailoverController {
     required this.onRecovery,
     required this.allowSoftware,
     required this.allowLines,
+    this.checkExhausted,
     this.stallTimeout = const Duration(seconds: 10),
     this.cooldown = const Duration(seconds: 8),
     Duration Function()? elapsed,
@@ -22,6 +41,7 @@ class PlaybackFailoverController {
   final Future<void> Function(PlaybackRecovery) onRecovery;
   final bool Function() allowSoftware;
   final bool Function() allowLines;
+  final bool Function()? checkExhausted;
   final Duration stallTimeout;
   final Duration cooldown;
   final Duration Function() _elapsed;
@@ -33,6 +53,7 @@ class PlaybackFailoverController {
   bool _seeking = false;
   bool _buffering = false;
   bool _busy = false;
+  bool _opening = false;
   bool _exhausted = false;
   bool _retryAfterOpen = false;
   bool _softwareAfterOpen = false;
@@ -43,16 +64,27 @@ class PlaybackFailoverController {
   int _lineCount = 0;
   bool get active => _active;
 
-  void reset(Object session, int lineCount) {
+  void reset(Object? session, int lineCount) {
     if (session != _session) software = false;
     _session = session;
     ++_generation;
     line = 0;
     _lineCount = lineCount;
     _lastSwitch = null;
-    _busy = _exhausted = _seeking = _buffering = _retryAfterOpen = false;
+    _busy = _opening = _exhausted = _seeking = _buffering = _retryAfterOpen =
+        false;
     _softwareAfterOpen = false;
     setActive(false);
+  }
+
+  void restart() => reset(_session, _lineCount);
+
+  void beginOpening() => _opening = true;
+
+  void finishOpening({required bool buffering}) {
+    _opening = false;
+    _buffering = buffering;
+    _continueRecovery();
   }
 
   void setActive(bool value) {
@@ -85,7 +117,9 @@ class PlaybackFailoverController {
     if (_buffering == value) return;
     _buffering = value;
     _stallTimer?.cancel();
-    if (!value || !_active || _seeking || _busy || !allowLines()) return;
+    if (!value || !_active || _seeking || _busy || _opening || !allowLines()) {
+      return;
+    }
     final now = _elapsed();
     _stalls.removeWhere((time) => now - time >= const Duration(seconds: 30));
     _stalls.add(now);
@@ -98,7 +132,7 @@ class PlaybackFailoverController {
 
   void _startStallTimer() {
     _stallTimer?.cancel();
-    if (_seeking || _busy || !allowLines()) return;
+    if (_seeking || _busy || _opening || !allowLines()) return;
     _stallTimer = Timer(stallTimeout, _requestLine);
   }
 
@@ -110,18 +144,21 @@ class PlaybackFailoverController {
         !software &&
         _codecError.hasMatch(message) &&
         allowSoftware();
-    if (_busy) {
+    final networkError = _networkError.hasMatch(message);
+    if (_busy || _opening) {
       if (codecError) {
         _softwareAfterOpen = true;
-      } else if (_networkError.hasMatch(message)) {
+      }
+      if (networkError) {
         _retryAfterOpen = true;
       }
       return;
     }
     if (codecError) {
+      _retryAfterOpen |= networkError;
       software = true;
       unawaited(_recover(.software));
-    } else if (_networkError.hasMatch(message)) {
+    } else if (networkError) {
       _requestLine();
     }
   }
@@ -140,7 +177,9 @@ class PlaybackFailoverController {
   }
 
   void _requestLine() {
-    if (!_active || _seeking || _busy || _exhausted || !allowLines()) return;
+    if (!_active || _seeking || _busy || _opening || _exhausted) return;
+    final allowSwitch = allowLines();
+    if (!allowSwitch && checkExhausted?.call() != true) return;
     if (_lastSwitch case final previous?) {
       final remaining = cooldown - (_elapsed() - previous);
       if (remaining > Duration.zero) {
@@ -151,7 +190,7 @@ class PlaybackFailoverController {
         return;
       }
     }
-    if (line + 1 >= _lineCount || line >= 4) {
+    if (!allowSwitch || line + 1 >= _lineCount || line >= 4) {
       _exhausted = true;
       unawaited(_recover(.exhausted));
       return;
@@ -170,22 +209,26 @@ class PlaybackFailoverController {
     } finally {
       if (generation == _generation) {
         _busy = false;
-        final softwarePending = _softwareAfterOpen;
-        final retryPending = _retryAfterOpen;
-        _softwareAfterOpen = _retryAfterOpen = false;
-        if (softwarePending &&
-            _active &&
-            !_seeking &&
-            !software &&
-            allowSoftware()) {
-          software = true;
-          unawaited(_recover(.software));
-        } else if (retryPending) {
-          _requestLine();
-        } else if (_active && _buffering && !_exhausted) {
-          _startStallTimer();
-        }
+        _continueRecovery();
       }
+    }
+  }
+
+  void _continueRecovery() {
+    final softwarePending = _softwareAfterOpen;
+    _softwareAfterOpen = false;
+    if (softwarePending &&
+        _active &&
+        !_seeking &&
+        !software &&
+        allowSoftware()) {
+      software = true;
+      unawaited(_recover(.software));
+    } else if (_retryAfterOpen) {
+      _retryAfterOpen = false;
+      _requestLine();
+    } else if (_active && _buffering && !_exhausted) {
+      _startStallTimer();
     }
   }
 

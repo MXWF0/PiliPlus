@@ -54,6 +54,193 @@ void main() {
     );
   }
 
+  testWidgets('fallback feather blurs the top without erasing the backdrop', (
+    tester,
+  ) async {
+    final boundary = GlobalKey();
+    const overlay = SizedBox.expand(key: ValueKey('scrim'));
+    Future<void> show(double radius) => tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: RepaintBoundary(
+            key: boundary,
+            child: SizedBox(
+              width: 200,
+              height: 100,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  const Row(
+                    children: [
+                      Expanded(
+                        child: ColoredBox(
+                          color: Colors.black,
+                          child: SizedBox.expand(),
+                        ),
+                      ),
+                      Expanded(
+                        child: ColoredBox(
+                          color: Colors.white,
+                          child: SizedBox.expand(),
+                        ),
+                      ),
+                    ],
+                  ),
+                  MxContinuousBlurStack(
+                    progress: 1,
+                    blurRadius: radius,
+                    featherExtent: 60,
+                    overlay: overlay,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await show(18);
+    expect(
+      tester.widget<BackdropFilter>(find.byType(BackdropFilter)).blendMode,
+      BlendMode.srcOver,
+    );
+    final bytes = (await tester.runAsync(() async {
+      final box = tester.renderObject<RenderRepaintBoundary>(
+        find.byKey(boundary),
+      );
+      final image = await box.toImage();
+      try {
+        return await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      } finally {
+        image.dispose();
+      }
+    }))!;
+    int pixel(int x, int y, int channel) =>
+        bytes.getUint8((y * 200 + x) * 4 + channel);
+    expect(pixel(99, 10, 0), greaterThan(0));
+    expect(pixel(100, 10, 0), lessThan(255));
+    expect(pixel(99, 99, 0), 0);
+    expect(pixel(100, 99, 0), 255);
+    expect(pixel(99, 99, 3), 255);
+    await show(0);
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(find.byKey(const ValueKey('scrim')), findsOneWidget);
+  });
+
+  testWidgets('the menu selects only once even before its exit frame', (
+    tester,
+  ) async {
+    final navigator = GlobalKey<NavigatorState>();
+    var taps = 0;
+    int? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigator,
+        home: const Scaffold(body: Text('首页')),
+      ),
+    );
+    navigator.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                selected = await showMxPopoverMenu<int>(
+                  context: context,
+                  anchor: mxAnchorFromContext(context),
+                  items: [
+                    MxMenuOption(value: 1, label: '选中', onTap: () => taps++),
+                  ],
+                );
+              },
+              child: const Text('打开菜单'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('打开菜单'));
+    await tester.pumpAndSettle();
+    final tap = tester
+        .widget<InkWell>(
+          find.ancestor(of: find.text('选中'), matching: find.byType(InkWell)),
+        )
+        .onTap!;
+    tap();
+    tap();
+    await tester.pumpAndSettle();
+    expect(taps, 1);
+    expect(selected, 1);
+    expect(find.text('打开菜单'), findsOneWidget);
+    expect(navigator.currentState!.canPop(), isTrue);
+  });
+
+  testWidgets(
+    'a nested trigger anchors in the root and clears a covered swipe',
+    (tester) async {
+      final root = GlobalKey<NavigatorState>();
+      var closed = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: root,
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 320,
+                height: 280,
+                child: Navigator(
+                  onGenerateRoute: (_) => MaterialPageRoute<void>(
+                    builder: (_) => Center(
+                      child: Builder(
+                        builder: (context) => TextButton(
+                          onPressed: () async {
+                            await showMxPopoverMenu<int>(
+                              context: context,
+                              anchor: mxAnchorFromContext(context),
+                              useRootNavigator: true,
+                              items: const [
+                                MxMenuOption(value: 1, label: '菜单行'),
+                              ],
+                            );
+                            closed = true;
+                          },
+                          child: const Text('嵌套入口'),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final trigger = find.byType(TextButton);
+      await tester.tap(trigger);
+      await tester.pumpAndSettle();
+      final row = find.byType(MxPopoverMenuItem);
+      final rowRect = tester.getRect(row);
+      expect(rowRect.top, closeTo(tester.getCenter(trigger).dy + 12, 1));
+      final drag = await tester.startGesture(rowRect.center);
+      await drag.moveBy(const Offset(0, 35));
+      root.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const Scaffold(body: Text('覆盖页面')),
+        ),
+      );
+      await tester.pump();
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(closed, isTrue);
+      expect(find.text('覆盖页面'), findsOneWidget);
+      root.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('嵌套入口'), findsOneWidget);
+      expect(row, findsNothing);
+    },
+  );
+
   test('MxPopoverSpringCurve starts at 0, overshoots slightly, and settles at 1', () {
     const curve = MxPopoverSpringCurve();
     expect(curve.transform(0.0), 0.0);

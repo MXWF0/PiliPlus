@@ -1,10 +1,21 @@
 import 'dart:io';
 
+import 'package:PiliPlus/common/skeleton/video_card_v.dart';
+import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/common/widgets/dismiss_keyboard_on_tap.dart';
+
+import 'package:PiliPlus/common/widgets/advanced_materials.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart' as pili;
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart';
+import 'package:PiliPlus/common/widgets/scroll_under_toolbar.dart';
+import 'package:PiliPlus/models/common/home_tab_type.dart';
 import 'package:PiliPlus/pages/common/common_page.dart';
 import 'package:PiliPlus/common/widgets/sliver/sliver_floating_header.dart';
+import 'package:PiliPlus/pages/home/controller.dart';
+import 'package:PiliPlus/pages/home/view.dart';
+import 'package:PiliPlus/pages/live/controller.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
+import 'package:PiliPlus/pages/rcmd/controller.dart';
 import 'package:PiliPlus/services/account_service.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,6 +41,38 @@ class _Shell extends MainController {
 }
 
 class _Account extends AccountService {
+  @override
+  // ignore: must_call_super
+  void onInit() {}
+}
+
+class _Home extends HomeController {
+  _Home(this.tab);
+  final HomeTabType tab;
+
+  @override
+  // ignore: must_call_super
+  void onInit() {
+    hideTopBar = true;
+    enableSearchWord = false;
+    tabs = [tab];
+    tabController = TabController(length: 1, vsync: this);
+  }
+
+  @override
+  void onClose() {
+    tabController.dispose();
+    super.onClose();
+  }
+}
+
+class _Live extends LiveController {
+  @override
+  // ignore: must_call_super
+  void onInit() {}
+}
+
+class _Recommendations extends RcmdController {
   @override
   // ignore: must_call_super
   void onInit() {}
@@ -89,6 +132,206 @@ void main() {
     await temp.delete(recursive: true);
   });
   tearDown(Get.reset);
+
+  testWidgets(
+    'toolbar drag preserves feed layout and ignores layout-phase notification writes',
+    (tester) async {
+      final first = TabController(length: 1, vsync: tester);
+      final second = TabController(length: 1, vsync: tester);
+      final active = ValueNotifier(first);
+      final offset = ValueNotifier(0.0);
+      addTearDown(first.dispose);
+      addTearDown(second.dispose);
+      addTearDown(active.dispose);
+      addTearDown(offset.dispose);
+      var builds = 0;
+      var report = true;
+      final page = LayoutBuilder(
+        builder: (context, constraints) {
+          builds++;
+          if (report) {
+            report = false;
+            ScrollMetricsNotification(
+              metrics: FixedScrollMetrics(
+                minScrollExtent: 0,
+                maxScrollExtent: 100,
+                pixels: 60,
+                viewportDimension: 60,
+                axisDirection: AxisDirection.down,
+                devicePixelRatio: 1,
+              ),
+              context: context,
+            ).dispatch(context);
+          }
+          return SizedBox(
+            height: ToolbarScrollInset.of(context)!.extent,
+            child: const Text('Feed'),
+          );
+        },
+      );
+      final scheme = ColorScheme.fromSeed(seedColor: Colors.blue);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            colorScheme: scheme,
+            extensions: [AdvancedMaterials.theme(scheme, enabled: true)],
+          ),
+          home: ValueListenableBuilder(
+            valueListenable: active,
+            builder: (_, controller, _) => ScrollUnderToolbar(
+              extent: 56,
+              controller: controller,
+              pages: [page],
+              underlaps: controller == first ? const {0} : const {},
+              leadingSpaces: const {},
+              keepBackdropAtTop: true,
+              toolbar: const SizedBox.shrink(),
+              animateOffset: (build) => ValueListenableBuilder(
+                valueListenable: offset,
+                builder: (_, value, _) => build(value),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final before = builds;
+      final initialFeedBounds = tester.getRect(find.byType(ToolbarScrollInset));
+      for (final next in [10.0, 20.0, 40.0, 56.0, 0.0]) {
+        offset.value = next;
+        await tester.pump(const Duration(microseconds: 8333));
+        expect(
+          tester.getRect(find.byType(ToolbarScrollInset)),
+          initialFeedBounds,
+        );
+      }
+      expect(builds, before);
+      expect(
+        tester
+            .widget<ToolbarScrollInset>(find.byType(ToolbarScrollInset))
+            .extent,
+        56,
+      );
+      active.value = second;
+      await tester.pumpAndSettle();
+      final content = find.byType(ToolbarScrollInset);
+      final resting = tester.getTopLeft(content).dy;
+      offset.value = 40;
+      await tester.pump();
+      expect(tester.getTopLeft(content).dy, resting - 40);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  for (final (tab, materials) in [
+    (HomeTabType.rcmd, false),
+    (HomeTabType.live, true),
+  ]) {
+    testWidgets(
+      'home $tab with materials=$materials moves once and settles without jumping',
+      (tester) async {
+        tester.view
+          ..physicalSize = const Size(400, 620)
+          ..devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        Get.put<AccountService>(_Account());
+        final shell = Get.put<MainController>(_Shell(sync: true));
+        Get.put<HomeController>(_Home(tab));
+        final scroll = tab == HomeTabType.live
+            ? Get.put<LiveController>(_Live()).scrollController
+            : Get.put<RcmdController>(_Recommendations()).scrollController;
+        final scheme = ColorScheme.fromSeed(seedColor: Colors.blue);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(
+              colorScheme: scheme,
+              extensions: [AdvancedMaterials.theme(scheme, enabled: materials)],
+            ),
+            home: const Scaffold(body: HomePage()),
+          ),
+        );
+        await tester.pump();
+        final firstCard = find.byType(VideoCardVSkeleton).first;
+        final initialTop = tester.getTopLeft(firstCard).dy;
+        expect(
+          tester
+              .widget<ToolbarScrollInset>(find.byType(ToolbarScrollInset))
+              .extent,
+          0,
+        );
+        final drag =
+            scroll.position.drag(
+              DragStartDetails(globalPosition: const Offset(100, 300)),
+              () {},
+            )..update(
+              DragUpdateDetails(
+                globalPosition: const Offset(100, 272),
+                delta: const Offset(0, -28),
+                primaryDelta: -28,
+              ),
+            );
+        await tester.pump();
+        expect(scroll.offset, 0);
+        expect(shell.barOffset!.value, 28);
+        expect(tester.getTopLeft(firstCard).dy, closeTo(initialTop - 28, .01));
+        drag.end(DragEndDetails(primaryVelocity: 0));
+        await tester.pump();
+        var top = tester.getTopLeft(firstCard).dy;
+        expect(top, closeTo(initialTop - 28, .01));
+        for (var frame = 0; frame < 24; frame++) {
+          await tester.pump(const Duration(microseconds: 8333));
+          final next = tester.getTopLeft(firstCard).dy;
+          expect(next, inInclusiveRange(top - 4, top + .01));
+          top = next;
+        }
+        expect(top, closeTo(initialTop - Style.topBarHeight, .01));
+        expect(scroll.offset, 0);
+        scroll.jumpTo(80);
+        await tester.pump();
+        scroll.jumpTo(0);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(shell.barOffset!.value, 0);
+        expect(tester.getTopLeft(firstCard).dy, closeTo(initialTop, .01));
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
+  }
+
+  testWidgets('desktop background taps preserve the current editor focus', (
+    tester,
+  ) async {
+    final focus = FocusNode();
+    addTearDown(focus.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DismissKeyboardOnTap(
+            child: Column(
+              children: [
+                TextField(focusNode: focus, onTapOutside: (_) {}),
+                const Expanded(
+                  child: ColoredBox(
+                    color: Colors.white,
+                    child: SizedBox.expand(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    expect(focus.hasPrimaryFocus, isTrue);
+    await tester.tapAt(const Offset(110, 250));
+    await tester.pump();
+    expect(focus.hasPrimaryFocus, isTrue);
+  }, skip: Platform.isAndroid || Platform.isIOS);
 
   testWidgets('pull to refresh still triggers through bouncing physics', (
     tester,
@@ -250,6 +493,144 @@ void main() {
         dragDetails: DragUpdateDetails(globalPosition: const Offset(100, 300)),
       ).dispatch(scrollable.context);
       expect(shell.showBottomBar!.value, isTrue);
+    },
+  );
+
+  testWidgets(
+    'switching controllers clears the previous tab leading extent',
+    (tester) async {
+      final first = TabController(length: 1, vsync: tester);
+      final second = TabController(length: 1, vsync: tester);
+      final active = ValueNotifier(first);
+      final offset = ValueNotifier(0.0);
+      addTearDown(first.dispose);
+      addTearDown(second.dispose);
+      addTearDown(active.dispose);
+      addTearDown(offset.dispose);
+
+      var toolbarBuilds = 0;
+
+      Widget pageFor(TabController controller) => Builder(
+        builder: (context) {
+          if (controller == first) {
+            ToolbarScrollInset.of(context)!.onLeadingExtent(100);
+          }
+          ScrollMetricsNotification(
+            metrics: FixedScrollMetrics(
+              minScrollExtent: 0,
+              maxScrollExtent: 400,
+              pixels: 36,
+              viewportDimension: 200,
+              axisDirection: AxisDirection.down,
+              devicePixelRatio: 1,
+            ),
+            context: context,
+          ).dispatch(context);
+          return SizedBox(
+            height: 200,
+            child: Text(controller == first ? 'underlap' : 'plain'),
+          );
+        },
+      );
+
+      final scheme = ColorScheme.fromSeed(seedColor: Colors.blue);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            colorScheme: scheme,
+            extensions: [AdvancedMaterials.theme(scheme, enabled: true)],
+          ),
+          home: ValueListenableBuilder(
+            valueListenable: active,
+            builder: (_, controller, _) => ScrollUnderToolbar(
+              extent: 56,
+              controller: controller,
+              pages: [pageFor(controller)],
+              underlaps: const {0},
+              leadingSpaces: const {},
+              keepBackdropAtTop: false,
+              toolbar: const SizedBox.shrink(),
+              toolbarAtOffset: (_) {
+                toolbarBuilds++;
+                return const SizedBox.shrink();
+              },
+              animateOffset: (build) => ValueListenableBuilder(
+                valueListenable: offset,
+                builder: (_, value, _) => build(value),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(toolbarBuilds, 1);
+
+      // Underlap tab reported leading=100, so pixels=36 keeps overlap at 0.
+      final blurStackFinder = find.descendant(
+        of: find.byType(ScrollUnderToolbar),
+        matching: find.byWidgetPredicate(
+          (widget) => widget.runtimeType.toString() == 'MxContinuousBlurStack',
+        ),
+      );
+      expect(blurStackFinder, findsNothing);
+
+      // Switch controller: stale _leadingExtents[0]=100 must be cleared, so
+      // pixels=36 now produces full overlap blur.
+      active.value = second;
+      await tester.pumpAndSettle();
+      expect(blurStackFinder, findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'non-underlap padding reacts without rebuilding a second toolbar',
+    (tester) async {
+      final controller = TabController(length: 1, vsync: tester);
+      final offset = ValueNotifier(0.0);
+      addTearDown(controller.dispose);
+      addTearDown(offset.dispose);
+
+      var toolbarBuilds = 0;
+      final scheme = ColorScheme.fromSeed(seedColor: Colors.blue);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            colorScheme: scheme,
+            extensions: [AdvancedMaterials.theme(scheme, enabled: false)],
+          ),
+          home: ScrollUnderToolbar(
+            extent: 56,
+            controller: controller,
+            pages: const [SizedBox(height: 200, child: Text('plain'))],
+            underlaps: const {0},
+            leadingSpaces: const {},
+            keepBackdropAtTop: true,
+            toolbar: const SizedBox.shrink(),
+            toolbarAtOffset: (_) {
+              toolbarBuilds++;
+              return const SizedBox.shrink();
+            },
+            animateOffset: (build) => ValueListenableBuilder(
+              valueListenable: offset,
+              builder: (_, value, _) => build(value),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      final initialToolbarBuilds = toolbarBuilds;
+      offset.value = 28;
+      await tester.pump();
+      expect(toolbarBuilds - initialToolbarBuilds, 1);
+      final pagePadding = tester.widget<Padding>(
+        find
+            .ancestor(of: find.text('plain'), matching: find.byType(Padding))
+            .first,
+      );
+      expect(pagePadding.padding.resolve(TextDirection.ltr).top, 28);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 }

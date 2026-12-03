@@ -12,7 +12,6 @@ import 'package:PiliPlus/pages/login/controller.dart';
 import 'package:PiliPlus/router/search_expansion.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
@@ -71,65 +70,25 @@ class _MxSettingsHomeState extends State<MxSettingsHome> {
 
   Future<void> _openSearch(BuildContext source, bool wide) async {
     if (ModalRoute.of(source)?.isCurrent != true) return;
-    SearchExpansion? expansion;
-    final bar = _searchBarKey.currentContext?.findRenderObject();
     final immediate =
         MediaQuery.disableAnimationsOf(source) ||
         (Pref.pageTransition == Transition.noTransition &&
             !Pref.layeredPageTransition &&
             !Pref.coverPageTransition);
-    if (bar is RenderBox && !immediate) {
-      final overlay = Navigator.of(source).overlay?.context.findRenderObject();
-      final icon = _searchIconKey.currentContext?.findRenderObject();
-      final prompt = _searchPromptKey.currentContext?.findRenderObject();
-      if (overlay is RenderBox &&
-          overlay.hasSize &&
-          bar.hasSize &&
-          icon is RenderBox &&
-          icon.hasSize &&
-          prompt is RenderParagraph &&
-          prompt.hasSize) {
-        final rect = MatrixUtils.transformRect(
-          bar.getTransformTo(overlay),
-          Offset.zero & bar.size,
-        );
-        final viewport = Offset.zero & overlay.size;
-        if (rect.isFinite &&
-            !rect.isEmpty &&
-            rect.left >= 0 &&
-            rect.top >= 0 &&
-            rect.right <= viewport.right &&
-            rect.bottom <= viewport.bottom) {
-          const radius = BorderRadius.all(
-            Radius.circular(WeekoStyle.dialogRadius),
-          );
-          final cardColor = WeekoStyle.cardColor(source);
-          expansion = SearchExpansion(
-            source: radius.toRRect(rect),
-            viewport: overlay.size,
-            color: Color.alphaBlend(cardColor, Theme.of(source).canvasColor),
-            icon:
-                icon.localToGlobal(Offset.zero, ancestor: overlay) & icon.size,
-            iconColor: ColorScheme.of(source).onSurfaceVariant,
-            prompt: (
-              span: prompt.text,
-              baseline: prompt.localToGlobal(
-                Offset(
-                  0,
-                  prompt.getDryBaseline(
-                    prompt.constraints,
-                    TextBaseline.alphabetic,
-                  )!,
-                ),
-                ancestor: overlay,
-              ),
-              width: prompt.size.width,
-              scaler: prompt.textScaler,
+    final expansion = immediate
+        ? null
+        : SearchExpansion.capture(
+            context: source,
+            barKey: _searchBarKey,
+            promptKey: _searchPromptKey,
+            iconKey: _searchIconKey,
+            color: Color.alphaBlend(
+              WeekoStyle.cardColor(source),
+              Theme.of(source).canvasColor,
             ),
+            iconColor: ColorScheme.of(source).onSurfaceVariant,
+            radius: WeekoStyle.dialogRadius,
           );
-        }
-      }
-    }
     await Get.toNamed<void>(
       '/settingsSearch',
       arguments: immediate ? SearchOpening.immediate : expansion,

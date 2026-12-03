@@ -45,6 +45,20 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  test('opacity offset is unchanged at each brightness default', () {
+    for (final brightness in Brightness.values) {
+      final base = AdvancedMaterials.defaultOpacityFor(brightness);
+      expect(
+        AdvancedMaterials.resolveOpacity(
+          .12,
+          brightness: brightness,
+          setting: base,
+        ),
+        closeTo(base + .12, .00001),
+      );
+    }
+  });
+
   test('G2 corners stay inside their bounds and Sheet only rounds the top', () {
     const rect = Rect.fromLTWH(0, 0, 200, 100);
     final dialog = const G2ShapeBorder(radius: 24).getOuterPath(rect);
@@ -290,7 +304,10 @@ void main() {
     'home channels retain one blur layer while tint follows and reverses the slide',
     (tester) async {
       await tester.runAsync(
-        () => GStorage.setting.put(SettingBoxKey.advancedMaterials, true),
+        () => GStorage.setting.putAll({
+          SettingBoxKey.advancedMaterials: true,
+          'materialQuality': 2, // Power-saving preset from an earlier APK.
+        }),
       );
       final tabs = TabController(length: 3, vsync: tester);
       final scroll = ScrollController();
@@ -380,7 +397,10 @@ void main() {
     'shared dialogs, input, menus and sheets use one clipped backdrop',
     (tester) async {
       await tester.runAsync(
-        () => GStorage.setting.put(SettingBoxKey.advancedMaterials, true),
+        () => GStorage.setting.putAll({
+          SettingBoxKey.advancedMaterials: true,
+          'materialQuality': 2,
+        }),
       );
       late BuildContext host;
       await tester.pumpWidget(
@@ -409,7 +429,15 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(BackdropFilter), findsOneWidget);
-      expect(find.byType(ClipPath), findsWidgets);
+      final filter = find.byType(BackdropFilter);
+      final clip = find
+          .ancestor(of: filter, matching: find.byType(PhysicalShape))
+          .first;
+      expect(tester.widget<PhysicalShape>(clip).clipBehavior, Clip.antiAlias);
+      expect(
+        find.descendant(of: clip, matching: find.byType(ClipPath)),
+        findsNothing,
+      );
       await tester.enterText(find.byType(TextField), '输入内容');
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       await tester.pumpAndSettle();
@@ -807,7 +835,7 @@ void main() {
       );
       expect(
         AdvancedMaterials.toolbarOpacity(Brightness.dark),
-        closeTo(.568, .001),
+        closeTo(.57, .001),
       );
 
       await tester.runAsync(

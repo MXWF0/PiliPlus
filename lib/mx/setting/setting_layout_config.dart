@@ -32,6 +32,7 @@ const settingLayout = <SettingType, List<MxSettingGroupSpec>>{
       SettingBoxKey.autoPlayEnable,
       'playSetting:倍速设置',
       'playSetting:播放顺序',
+      SettingBoxKey.nextEpisodePrefetch,
       SettingBoxKey.continuePlayInBackground,
       SettingBoxKey.autoPiP,
       SettingBoxKey.pipNoDanmaku,
@@ -161,6 +162,9 @@ const settingLayout = <SettingType, List<MxSettingGroupSpec>>{
   ],
   .videoSetting: [
     MxSettingGroupSpec('画质与音质', [
+      SettingBoxKey.adaptiveVideoRefresh,
+      'videoSetting:HDR 输出',
+      'videoSetting:HDR 测试',
       'videoSetting:默认画质',
       'videoSetting:默认音质',
       'videoSetting:蜂窝网络画质',
@@ -188,6 +192,7 @@ const settingLayout = <SettingType, List<MxSettingGroupSpec>>{
       'videoSetting:缓冲时长',
       'videoSetting:直播缓冲大小',
       'videoSetting:直播缓冲时长',
+      SettingBoxKey.autoLiveCatchUp,
       'videoSetting:自动同步',
       'videoSetting:视频同步',
     ], isAdvanced: true),
@@ -238,6 +243,7 @@ const settingLayout = <SettingType, List<MxSettingGroupSpec>>{
   .recommendSetting: [
     MxSettingGroupSpec('来源与刷新', [
       'recommendSetting:首页推荐来源',
+      'recommendSetting:首页视频菜单',
       SettingBoxKey.enableSaveLastData,
       SettingBoxKey.savedRcmdTip,
     ]),
@@ -296,6 +302,7 @@ const settingLayout = <SettingType, List<MxSettingGroupSpec>>{
       SettingBoxKey.danmakuSmartFold,
       SettingBoxKey.danmakuFeaturedOnly,
       SettingBoxKey.enableTapDm,
+      'dmSetting:同类弹幕屏蔽',
     ]),
   ],
   .privacySetting: [

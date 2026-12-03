@@ -16,7 +16,6 @@ import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:material_ui/material_ui.dart';
@@ -38,10 +37,24 @@ class _HomePageState extends CommonPageState<HomePage>
   final _searchPromptKey = GlobalKey();
 
   @override
-  bool get needsCorrection => _homeController.hideTopBar;
+  bool get restoreBarsOnTickerResume => false;
 
   @override
-  bool get restoreBarsOnTickerResume => false;
+  bool get needsCorrection {
+    if (!_homeController.hideTopBar) return false;
+    if (_mainController.useSideBar || !MediaQuery.isPortraitOf(context)) {
+      return false;
+    }
+    if (!AdvancedMaterials.isEnabled(context)) return true;
+    final index = _homeController.tabController.index;
+    if (index < 0 || index >= _homeController.tabs.length) return false;
+    return !_underlaps(_homeController.tabs[index]);
+  }
+
+  static bool _underlaps(HomeTabType tab) => switch (tab) {
+    .rcmd || .hot || .bangumi || .cinema => true,
+    .live || .rank => false,
+  };
 
   late int _activeTab;
   final _navigation = MxConfigBus.instance.revision(.navigation);
@@ -129,11 +142,7 @@ class _HomePageState extends CommonPageState<HomePage>
     final pages = tabs.map((e) => e.page).toList();
     final underlaps = {
       for (final (index, tab) in tabs.indexed)
-        if (tab == HomeTabType.rcmd ||
-            tab == HomeTabType.hot ||
-            tab == HomeTabType.bangumi ||
-            tab == HomeTabType.cinema)
-          index,
+        if (_underlaps(tab)) index,
     };
     final leadingSpaces = {
       for (final (index, tab) in tabs.indexed)
@@ -141,30 +150,34 @@ class _HomePageState extends CommonPageState<HomePage>
     };
     final tabExtent = tabs.length > 1 ? 46.0 : 6.0;
     final topPadding = MediaQuery.paddingOf(context).top;
-    Widget layout(double barHeight, Widget? bar) => onBuild(
+    final showToolbar =
+        !_mainController.useSideBar && MediaQuery.isPortraitOf(context);
+    final topBar = showToolbar ? _topBarContent() : null;
+    final animate = topBar != null && _homeController.hideTopBar;
+    final animatedTopBar = animate ? RepaintBoundary(child: topBar) : null;
+    Widget toolbar(Widget? bar) => Padding(
+      padding: EdgeInsets.only(top: topPadding),
+      child: Column(children: [?bar, tabBar]),
+    );
+    return onBuild(
       ScrollUnderToolbar(
         key: ValueKey(_homeController.tabController),
-        extent: topPadding + barHeight + tabExtent,
+        extent: topPadding + (showToolbar ? Style.topBarHeight : 0) + tabExtent,
         controller: _homeController.tabController,
         pages: pages,
         underlaps: underlaps,
         leadingSpaces: leadingSpaces,
         keepBackdropAtTop: true,
-        toolbar: Padding(
-          padding: EdgeInsets.only(top: topPadding),
-          child: Column(
-            children: [?bar, tabBar],
-          ),
-        ),
+        toolbar: toolbar(topBar),
+        toolbarAtOffset: animatedTopBar != null
+            ? (offset) => toolbar(_offsetTopBar(animatedTopBar, offset))
+            : null,
+        animateOffset: animate ? _animateTopBarOffset : null,
       ),
     );
-    if (_mainController.useSideBar || !MediaQuery.isPortraitOf(context)) {
-      return layout(0, null);
-    }
-    return _buildTopBar(layout);
   }
 
-  Widget _buildTopBar(Widget Function(double height, Widget bar) layout) {
+  Widget _topBarContent() {
     const padding = EdgeInsets.fromLTRB(14, 4, 14, 0);
     final child = Row(
       children: [
@@ -187,10 +200,13 @@ class _HomePageState extends CommonPageState<HomePage>
         ),
       ],
     );
-    final content = SizedBox(
+    return SizedBox(
       height: Style.topBarHeight,
       child: Padding(padding: padding, child: child),
     );
+  }
+
+  Widget _animateTopBarOffset(Widget Function(double offset) builder) {
     Widget slide(double offset, {required bool animate}) {
       return TweenAnimationBuilder<double>(
         tween: Tween(begin: offset, end: offset),
@@ -198,26 +214,7 @@ class _HomePageState extends CommonPageState<HomePage>
             ? ScrollVisibility.duration
             : Duration.zero,
         curve: ScrollVisibility.curve,
-        child: RepaintBoundary(child: content),
-        builder: (context, offset, child) {
-          final height = Style.topBarHeight - offset;
-          return layout(
-            height,
-            IgnorePointer(
-              ignoring: offset > 0,
-              child: ExcludeSemantics(
-                excluding: offset > 0,
-                child: ClipRect(
-                  child: CustomHeightWidget(
-                    offset: Offset(0, -offset),
-                    height: height,
-                    child: child!,
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
+        builder: (_, value, _) => builder(value),
       );
     }
 
@@ -236,8 +233,22 @@ class _HomePageState extends CommonPageState<HomePage>
         );
       }
     }
-    return layout(Style.topBarHeight, content);
+    return builder(0);
   }
+
+  Widget _offsetTopBar(Widget content, double offset) => IgnorePointer(
+    ignoring: offset > 0,
+    child: ExcludeSemantics(
+      excluding: offset > 0,
+      child: ClipRect(
+        child: CustomHeightWidget(
+          offset: Offset(0, -offset),
+          height: Style.topBarHeight - offset,
+          child: content,
+        ),
+      ),
+    ),
+  );
 
   Widget searchBar() {
     final foreground = _HomeToolbarControl.foreground(_colorScheme);
@@ -274,67 +285,32 @@ class _HomePageState extends CommonPageState<HomePage>
 
   void _openSearch() {
     if (ModalRoute.of(context)?.isCurrent != true) return;
-    SearchExpansion? expansion;
-    final source = _searchCapsuleKey.currentContext!;
-    final material = source.widget as Material;
-    final bar = source.findRenderObject();
+    final source = _searchCapsuleKey.currentContext;
     final immediate =
-        MediaQuery.disableAnimationsOf(source) ||
+        MediaQuery.disableAnimationsOf(context) ||
         (Pref.pageTransition == Transition.noTransition &&
             !Pref.layeredPageTransition &&
             !Pref.coverPageTransition);
-    if (bar is RenderBox && !immediate) {
-      final overlay = Navigator.of(source).overlay!.context.findRenderObject();
-      final icon = _searchIconKey.currentContext?.findRenderObject();
-      final prompt = _searchPromptKey.currentContext?.findRenderObject();
-      if (overlay is RenderBox &&
-          overlay.hasSize &&
-          bar.hasSize &&
-          icon is RenderBox &&
-          icon.hasSize &&
-          prompt is RenderParagraph &&
-          prompt.hasSize) {
-        final rect = MatrixUtils.transformRect(
-          bar.getTransformTo(overlay),
-          Offset.zero & bar.size,
-        );
-        final viewport = Offset.zero & overlay.size;
-        if (rect.isFinite &&
-            !rect.isEmpty &&
-            rect.left >= 0 &&
-            rect.top >= 0 &&
-            rect.right <= viewport.right &&
-            rect.bottom <= viewport.bottom) {
-          expansion = SearchExpansion(
-            source: BorderRadius.circular(rect.height / 2).toRRect(rect),
-            viewport: overlay.size,
-            color: Color.alphaBlend(
-              material.color!,
-              Theme.of(source).canvasColor,
-            ),
-            icon:
-                icon.localToGlobal(Offset.zero, ancestor: overlay) & icon.size,
-            iconColor: _HomeToolbarControl.foreground(_colorScheme),
-            iconData: MdiIcons.magnify,
-            sourceBorder: (material.shape! as StadiumBorder).side,
-            prompt: (
-              span: prompt.text,
-              baseline: prompt.localToGlobal(
-                Offset(
-                  0,
-                  prompt.getDryBaseline(
-                    prompt.constraints,
-                    TextBaseline.alphabetic,
-                  )!,
-                ),
-                ancestor: overlay,
-              ),
-              width: prompt.size.width,
-              scaler: prompt.textScaler,
-            ),
-          );
-        }
-      }
+    SearchExpansion? expansion;
+    if (source != null && !immediate && source.widget is Material) {
+      final material = source.widget as Material;
+      final theme = Theme.of(source);
+      expansion = SearchExpansion.capture(
+        context: source,
+        barKey: _searchCapsuleKey,
+        promptKey: _searchPromptKey,
+        iconKey: _searchIconKey,
+        color: Color.alphaBlend(
+          material.color ?? theme.canvasColor,
+          theme.canvasColor,
+        ),
+        iconColor: _HomeToolbarControl.foreground(_colorScheme),
+        iconData: MdiIcons.magnify,
+        sourceBorder: switch (material.shape) {
+          StadiumBorder(:final side) => side,
+          _ => null,
+        },
+      );
     }
     Get.toNamed(
       '/search',

@@ -155,7 +155,7 @@ void main() {
     messenger.setMockMethodCallHandler(channel, (call) async {
       await File((call.arguments as Map)['output'] as String)
           .writeAsString('incomplete');
-      throw PlatformException(code: 'offline_export');
+      throw PlatformException(code: 'offline_export_cache');
     });
     await expectLater(
       OfflineExport().run(
@@ -163,7 +163,13 @@ void main() {
         destination: output,
         onProgress: (_) {},
       ),
-      throwsA(isA<PlatformException>()),
+      throwsA(
+        isA<PlatformException>().having(
+          (error) => error.code,
+          'unwrapped native error code',
+          'offline_export_cache',
+        ),
+      ),
     );
     expect(await output.readAsString(), 'previous');
     expect(await directory.list().length, 1);

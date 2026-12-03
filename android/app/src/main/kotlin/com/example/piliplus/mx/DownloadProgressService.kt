@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
+import android.util.Log
 import com.example.piliplus.MainActivity
 
 class DownloadProgressService : Service() {
@@ -25,16 +27,21 @@ class DownloadProgressService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent != null) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification(intent.getIntExtra(COUNT, 0), intent.getIntExtra(PERCENT, -1)),
-            )
             starting = false
+            try {
+                startForeground(NOTIFICATION_ID, notification(desiredCount, desiredPercent))
+            } catch (error: SecurityException) {
+                Log.w("DownloadProgress", "Notification could not start in the foreground", error)
+                finish()
+                return START_NOT_STICKY
+            } catch (error: IllegalStateException) {
+                Log.w("DownloadProgress", "Foreground download service is unavailable", error)
+                finish()
+                return START_NOT_STICKY
+            }
             active = this
             if (desiredCount == 0) {
                 finish()
-            } else {
-                update(desiredCount, desiredPercent)
             }
         }
         return START_NOT_STICKY
@@ -73,11 +80,16 @@ class DownloadProgressService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
+        cooldownUntil = SystemClock.elapsedRealtime() + 60_000
+        if (active === this) active = null
+        starting = false
         stopSelf(startId)
     }
 
     override fun onDestroy() {
         if (active === this) active = null
+        starting = false
+        if (desiredCount > 0) onInvalidated?.invoke()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
@@ -85,8 +97,6 @@ class DownloadProgressService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
-        internal const val COUNT = "count"
-        internal const val PERCENT = "percent"
         private const val CHANNEL_ID = "mx_downloads"
         private const val NOTIFICATION_ID = 5319
         internal var active: DownloadProgressService? = null
@@ -94,5 +104,9 @@ class DownloadProgressService : Service() {
         internal var starting = false
         internal var desiredCount = 0
         internal var desiredPercent = -1
+        internal var onInvalidated: (() -> Unit)? = null
+        private var cooldownUntil = 0L
+        internal val isCoolingDown: Boolean
+            get() = SystemClock.elapsedRealtime() < cooldownUntil
     }
 }

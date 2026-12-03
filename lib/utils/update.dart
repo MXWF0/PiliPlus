@@ -16,7 +16,13 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
 abstract final class Update {
-  static final _versionPattern = RegExp(r'^v?(\d+)\.(\d+)\.(\d+)(?:-MX)?$');
+  static final _versionPattern = RegExp(
+    r'^v?(\d+)\.(\d+)\.(\d+)(?:-mx)?(?:\+[\w.-]+)?$',
+    caseSensitive: false,
+  );
+  static final _universalApk = RegExp(
+    r'^piliplus_mx_\d+\.\d+\.\d+(?:-mx)?(?:[+_]\d+)?\.apk$',
+  );
 
   static List<int>? _version(String name) => _versionPattern
       .firstMatch(name)
@@ -37,7 +43,9 @@ abstract final class Update {
     required String currentVersion,
   }) {
     if (releases is! List) throw const FormatException('Invalid release list');
-    var latest = _version(currentVersion);
+    final installed = _version(currentVersion);
+    if (installed == null) return null;
+    var latest = installed;
     Map<String, dynamic>? selected;
     for (final release in releases.whereType<Map<String, dynamic>>()) {
       if (release['draft'] != false ||
@@ -47,24 +55,35 @@ abstract final class Update {
         continue;
       }
       final version = _version(release['tag_name'] as String);
-      if (version == null ||
-          (latest != null && _compareVersions(version, latest) <= 0)) {
+      if (version == null || _compareVersions(version, latest) <= 0) {
         continue;
       }
       final assets = (release['assets'] as List)
           .whereType<Map<String, dynamic>>()
           .where((asset) {
             if (asset['name'] is! String ||
-                asset['browser_download_url'] is! String)
+                asset['browser_download_url'] is! String) {
               return false;
+            }
             final name = asset['name'] as String;
-            if (!name.startsWith('PiliPlus_MX_')) return false;
-            final url = Uri.tryParse(asset['browser_download_url'] as String);
+            if (!name.toLowerCase().startsWith('piliplus_mx_')) return false;
+            final url = Uri.tryParse(asset['browser_download_url'] as String)
+                ?.normalizePath();
             return url != null &&
                 url.scheme == 'https' &&
                 url.host == 'github.com' &&
                 url.port == 443 &&
                 url.userInfo.isEmpty &&
+                url.pathSegments.length == 6 &&
+                url.pathSegments[4].isNotEmpty &&
+                url.pathSegments.last == name &&
+                url.pathSegments.every(
+                  (segment) =>
+                      segment != '.' &&
+                      segment != '..' &&
+                      !segment.contains('/') &&
+                      !segment.contains('\\'),
+                ) &&
                 url.path.toLowerCase().startsWith(
                   '/${Constants.mxRepository.toLowerCase()}/releases/download/',
                 );
@@ -77,26 +96,30 @@ abstract final class Update {
     return selected;
   }
 
+  static Future<Map<String, dynamic>?> fetchMxRelease(Dio client) async {
+    final res = await client.get<Object?>(
+      Api.mxReleases,
+      options: Options(
+        headers: {
+          'user-agent': BrowserUa.mob,
+          'accept': 'application/vnd.github+json',
+        },
+        followRedirects: false,
+        extra: {'account': const NoAccount()},
+      ),
+    );
+    return latestMxRelease(
+      res.data,
+      currentVersion: BuildConfig.versionName,
+    );
+  }
+
   // 检查 MX 分支更新
   static Future<void> checkUpdate([bool isAuto = true]) async {
     if (kDebugMode) return;
     SmartDialog.dismiss();
     try {
-      final res = await Request().get(
-        Api.mxReleases,
-        options: Options(
-          headers: {
-            'user-agent': BrowserUa.mob,
-            'accept': 'application/vnd.github+json',
-          },
-          followRedirects: false,
-          extra: {'account': const NoAccount()},
-        ),
-      );
-      final data = latestMxRelease(
-        res.data,
-        currentVersion: BuildConfig.versionName,
-      );
+      final data = await fetchMxRelease(Request.dio);
       if (data == null) {
         if (!isAuto) SmartDialog.showToast('暂无更新的 MX 版');
       } else {
@@ -121,7 +144,7 @@ abstract final class Update {
                         style: const TextStyle(fontSize: 20),
                       ),
                       const SizedBox(height: 8),
-                      Text('${data['body']}'),
+                      if (data['body'] case final String body) Text(body),
                       TextButton(
                         onPressed: () => PageUtils.launchURL(
                           '${Constants.mxSourceCodeUrl}/commits/main',
@@ -140,7 +163,7 @@ abstract final class Update {
                   TextButton(
                     onPressed: () {
                       SmartDialog.dismiss();
-                      GStorage.setting.put(SettingBoxKey.autoUpdate, false);
+                      GStorage.putSetting(SettingBoxKey.autoUpdate, false);
                     },
                     child: Text(
                       '不再提醒',
@@ -170,49 +193,76 @@ abstract final class Update {
       }
     } on DioException catch (error) {
       debugPrint('MX update check failed: $error');
-      if (!isAuto) SmartDialog.showToast('无法连接 MX 更新源');
+      if (!isAuto) {
+        SmartDialog.showToast(
+          error.type == DioExceptionType.badResponse
+              ? 'MX 更新源返回异常'
+              : '无法连接 MX 更新源',
+        );
+      }
     } on FormatException catch (error) {
       debugPrint('MX update response is invalid: $error');
       if (!isAuto) SmartDialog.showToast('MX 更新源返回异常');
     }
   }
 
+  static Map<String, dynamic>? matchingAsset(
+    Iterable<Map<String, dynamic>> assets, {
+    required String platform,
+    Iterable<String> supportedAbis = const [],
+    String? ext,
+  }) {
+    final system = platform.toLowerCase();
+    if (system == 'android') {
+      for (final abi in supportedAbis) {
+        for (final asset in assets) {
+          final name = (asset['name'] as String).toLowerCase();
+          final suffix = '${abi.toLowerCase()}.apk';
+          if (name.endsWith('_$suffix') || name.endsWith('-$suffix')) {
+            return asset;
+          }
+        }
+      }
+      if (supportedAbis.contains('arm64-v8a')) {
+        for (final asset in assets) {
+          if (_universalApk.hasMatch((asset['name'] as String).toLowerCase())) {
+            return asset;
+          }
+        }
+      }
+    } else {
+      for (final asset in assets) {
+        final name = (asset['name'] as String).toLowerCase();
+        if (name.contains(system) &&
+            (ext == null ||
+                ext.isEmpty ||
+                name.endsWith('.${ext.toLowerCase()}'))) {
+          return asset;
+        }
+      }
+    }
+    return null;
+  }
+
   // 下载适用于当前系统的安装包
   static Future<void> onDownload(Map data, {String? ext}) async {
     SmartDialog.dismiss();
     try {
-      void download(String plat) {
-        if (data['assets'].isNotEmpty) {
-          for (Map<String, dynamic> i in data['assets']) {
-            final String name = i['name'];
-            final matchesPlatform = Platform.isAndroid
-                ? name.endsWith('.apk') &&
-                      (name.contains(plat) ||
-                          (plat == 'arm64-v8a' &&
-                              RegExp(r'^PiliPlus_MX_\d+\.\d+\.\d+\.apk$')
-                                  .hasMatch(name)))
-                : name.contains(plat);
-            if (matchesPlatform &&
-                (ext == null || ext.isEmpty ? true : name.endsWith(ext))) {
-              PageUtils.launchURL(i['browser_download_url']);
-              return;
-            }
-          }
-          throw UnsupportedError('platform not found: $plat');
-        }
-      }
-
-      if (Platform.isAndroid) {
-        // 获取设备信息
-        AndroidDeviceInfo androidInfo = await DeviceInfoPlugin().androidInfo;
-        // [arm64-v8a]
-        download(androidInfo.supportedAbis.first);
-      } else {
-        download(Platform.operatingSystem);
+      final asset = matchingAsset(
+        (data['assets'] as List).cast<Map<String, dynamic>>(),
+        platform: Platform.operatingSystem,
+        supportedAbis: Platform.isAndroid
+            ? (await DeviceInfoPlugin().androidInfo).supportedAbis
+            : const [],
+        ext: ext,
+      );
+      if (asset != null) {
+        PageUtils.launchURL(asset['browser_download_url']);
+        return;
       }
     } catch (e) {
       if (kDebugMode) debugPrint('download error: $e');
-      PageUtils.launchURL('${Constants.mxSourceCodeUrl}/releases');
     }
+    PageUtils.launchURL('${Constants.mxSourceCodeUrl}/releases');
   }
 }

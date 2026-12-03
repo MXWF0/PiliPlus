@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:PiliPlus/models/common/video/base_quality.dart';
 import 'package:PiliPlus/models/common/video/cdn_type.dart';
 import 'package:PiliPlus/models/common/video/video_decode_type.dart';
+import 'package:PiliPlus/mx/display/display_options.dart';
+import 'package:PiliPlus/mx/display/hdr_test_page.dart';
 import 'package:PiliPlus/pages/setting/models/model.dart';
 import 'package:PiliPlus/pages/setting/widgets/ordered_multi_select_dialog.dart';
 import 'package:PiliPlus/pages/setting/widgets/select_dialog.dart';
@@ -21,6 +23,39 @@ import 'package:material_design_icons_flutter/material_design_icons_flutter.dart
 import 'package:material_ui/material_ui.dart';
 
 List<SettingsModel> get videoSettings => [
+  if (Platform.isAndroid) ...[
+    const SwitchModel(
+      title: '自动低延迟追帧',
+      subtitle: '直播缓冲积累时微加速播放，追平后恢复 1.0 倍',
+      leading: Icon(Icons.speed),
+      setKey: SettingBoxKey.autoLiveCatchUp,
+      defaultVal: false,
+    ),
+    const SwitchModel(
+      title: '全屏动态刷新率',
+      subtitle: '全屏播放停止交互后，按视频帧率请求系统匹配',
+      leading: Icon(Icons.speed),
+      setKey: SettingBoxKey.adaptiveVideoRefresh,
+      defaultVal: true,
+    ),
+    PopupModel(
+      title: 'HDR 输出',
+      leading: const Icon(Icons.hdr_on),
+      value: () => Pref.hdrPreset,
+      items: HdrPreset.values,
+      onSelected: (value, setState) => GStorage.setting
+          .put(SettingBoxKey.hdrPreset, value.index)
+          .whenComplete(setState),
+    ),
+    NormalModel(
+      title: 'HDR 测试',
+      subtitle: '显示屏幕能力并播放本地 10 位 PQ 测试片',
+      leading: const Icon(Icons.monitor),
+      onTap: (context, _) => Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => const HdrTestPage()),
+      ),
+    ),
+  ],
   const SwitchModel(
     title: '开启硬解',
     subtitle: '以较低功耗播放视频，若异常卡死请关闭',

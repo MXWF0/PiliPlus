@@ -3,6 +3,8 @@ import 'dart:io' show Platform;
 import 'package:PiliPlus/common/widgets/motion/cover_motion.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
+import 'package:PiliPlus/mx/player/tap_playback_prefetch.dart';
+import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/image/image_save.dart';
@@ -17,6 +19,7 @@ import 'package:PiliPlus/utils/date_utils.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
+import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 // 视频卡片 - 水平布局
@@ -28,12 +31,14 @@ class VideoCardH extends StatefulWidget {
     this.onViewLater,
     this.onRemove,
     this.coverMotion = false,
+    this.isHomeFeed = false,
   });
   final HorizontalVideoModel videoItem;
   final VoidCallback? onTap;
   final ValueChanged<int>? onViewLater;
   final VoidCallback? onRemove;
   final bool coverMotion;
+  final bool isHomeFeed;
 
   @override
   State<VideoCardH> createState() => _VideoCardHState();
@@ -71,7 +76,7 @@ class _VideoCardHState extends State<VideoCardH> {
     try {
       await pushVideoH(
         item,
-        openVideo: (cid, dimension) async {
+        openVideo: (cid, dimension, prefetch) async {
           if (!mounted ||
               !identical(item, videoItem) ||
               !ModalRoute.of(context)!.isCurrent) {
@@ -103,6 +108,8 @@ class _VideoCardHState extends State<VideoCardH> {
               : null;
           await PageUtils.toVideoPage(
             bvid: item.bvid,
+            aid: item.aid,
+            prefetch: prefetch,
             cid: cid,
             cover: item.cover,
             title: item.title,
@@ -235,6 +242,7 @@ class _VideoCardHState extends State<VideoCardH> {
               iconSize: 17,
               videoItem: videoItem,
               onRemove: onRemove,
+              isHomeFeed: widget.isHomeFeed,
             ),
           ),
         ],
@@ -245,6 +253,17 @@ class _VideoCardHState extends State<VideoCardH> {
   Widget content(ThemeData theme) {
     String pubdate = DateFormatUtils.dateFormat(videoItem.pubdate!);
     if (pubdate != '') pubdate += '  ';
+    final mid = videoItem.owner.mid;
+    final author = Text(
+      "$pubdate${videoItem.owner.name}",
+      maxLines: 1,
+      style: TextStyle(
+        fontSize: 12,
+        height: 1,
+        color: theme.colorScheme.outline,
+        overflow: .ellipsis,
+      ),
+    );
     return Expanded(
       child: Column(
         crossAxisAlignment: .start,
@@ -287,16 +306,13 @@ class _VideoCardHState extends State<VideoCardH> {
                 overflow: .ellipsis,
               ),
             ),
-          Text(
-            "$pubdate${videoItem.owner.name}",
-            maxLines: 1,
-            style: TextStyle(
-              fontSize: 12,
-              height: 1,
-              color: theme.colorScheme.outline,
-              overflow: .ellipsis,
-            ),
-          ),
+          if (widget.isHomeFeed && mid != null && mid > 0)
+            InkWell(
+              onTap: () => Get.toNamed('/member?mid=$mid'),
+              child: author,
+            )
+          else
+            author,
           if (videoItem.isLive != true) ...[
             const SizedBox(height: 3),
             Row(
@@ -321,7 +337,12 @@ class _VideoCardHState extends State<VideoCardH> {
 
 Future<void> pushVideoH(
   HorizontalVideoModel videoItem, {
-  Future<void> Function(int cid, Dimension? dimension)? openVideo,
+  Future<void> Function(
+    int cid,
+    Dimension? dimension,
+    TapPlaybackPrefetch? prefetch,
+  )?
+  openVideo,
 }) async {
   if (videoItem.isPugv ?? false) {
     PageUtils.viewPugv(seasonId: videoItem.seasonId);
@@ -342,7 +363,11 @@ Future<void> pushVideoH(
 
   int? cid = videoItem.cid;
   Dimension? dimension = videoItem.dimension;
+  TapPlaybackPrefetch? prefetch;
   if (cid == null) {
+    prefetch = TapPlaybackPrefetch.beforeCid(
+      videoItem.bvid ?? IdUtils.av2bv(videoItem.aid!),
+    );
     if (await SearchHttp.ab2cWithDimension(
           aid: videoItem.aid,
           bvid: videoItem.bvid,
@@ -353,9 +378,11 @@ Future<void> pushVideoH(
     }
   }
   if (cid != null) {
-    if (openVideo != null) return openVideo(cid, dimension);
+    if (openVideo != null) return openVideo(cid, dimension, prefetch);
     PageUtils.toVideoPage(
       bvid: videoItem.bvid,
+      aid: videoItem.aid,
+      prefetch: prefetch,
       cid: cid,
       cover: videoItem.cover,
       title: videoItem.title,

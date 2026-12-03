@@ -1,19 +1,46 @@
+import 'dart:async' show unawaited;
 import 'dart:io' show Platform;
 
 import 'package:PiliPlus/utils/device_utils.dart';
 import 'package:PiliPlus/utils/permission_handler.dart';
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 class MxDownloadProgress {
+  MxDownloadProgress({bool? isAndroid})
+    : _isAndroid = isAndroid ?? Platform.isAndroid {
+    if (_isAndroid) {
+      _channel.setMethodCallHandler((call) async {
+        if (call.method == 'invalidated') {
+          _invalidate();
+        } else {
+          throw MissingPluginException(call.method);
+        }
+      });
+      _lifecycle = AppLifecycleListener(
+        onResume: () {
+          if (_desired.$1 > 0) {
+            _invalidate();
+            unawaited(update(_desired.$1, _desired.$2));
+          }
+        },
+      );
+    }
+  }
+
   static const _channel = MethodChannel(
     'com.example.piliplus/download_progress',
   );
-  (int, int?) _last = (0, null);
+  final bool _isAndroid;
+  late final AppLifecycleListener _lifecycle;
+  (int, int?) _desired = (0, null);
+  (int, int?)? _last = (0, null);
+  var _revision = 0;
+  var _updating = false;
   bool _requested = false;
 
   Future<void> requestPermission() async {
-    if (_requested || !Platform.isAndroid || DeviceUtils.sdkInt < 33) return;
+    if (_requested || !_isAndroid || DeviceUtils.sdkInt < 33) return;
     _requested = true;
     try {
       if (await Permission.notification.status == PermissionStatus.denied) {
@@ -25,12 +52,39 @@ class MxDownloadProgress {
   }
 
   Future<void> update(int count, int? percent) async {
-    if (!Platform.isAndroid || _last == (count, percent)) return;
-    _last = (count, percent);
+    if (!_isAndroid) return;
+    _desired = (count, percent);
+    if (_updating) return;
+    _updating = true;
     try {
-      await _channel.invokeMethod<void>('update', [count, percent]);
-    } on PlatformException catch (error) {
-      debugPrint('Download notification: ${error.code}');
+      while (_last != _desired) {
+        final request = _desired;
+        final (count, percent) = request;
+        final revision = _revision;
+        try {
+          final accepted = await _channel.invokeMethod<bool>('update', [
+            count,
+            percent,
+          ]);
+          if (accepted == true && revision == _revision) _last = request;
+        } on PlatformException catch (error) {
+          debugPrint('Download notification: ${error.code}');
+        }
+        if (_desired == request) break;
+      }
+    } finally {
+      _updating = false;
     }
+  }
+
+  void _invalidate() {
+    _last = null;
+    _revision++;
+  }
+
+  void dispose() {
+    if (!_isAndroid) return;
+    _lifecycle.dispose();
+    _channel.setMethodCallHandler(null);
   }
 }

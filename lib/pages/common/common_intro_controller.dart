@@ -63,6 +63,7 @@ abstract class CommonIntroController extends GetxController
 
   bool prevPlay();
   bool nextPlay();
+  BaseEpisodeItem? get nextPrefetchEpisode => null;
 
   void actionShareVideo(BuildContext context);
 
@@ -159,13 +160,14 @@ abstract class CommonIntroController extends GetxController
   }
 }
 
-mixin FavMixin on TripleMixin {
+mixin FavMixin {
   Set? favIds;
   int? quickFavId;
   late final enableQuickFav = Pref.enableQuickFav;
   final Rx<FavFolderData> favFolderData = FavFolderData().obs;
 
   (Object, int) get getFavRidType;
+  RxBool get hasFav;
 
   Future<LoadingState<FavFolderData>> queryVideoInFolder() async {
     favIds = null;

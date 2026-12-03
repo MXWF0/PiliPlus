@@ -31,6 +31,8 @@ class _WatchStatsPageState extends State<WatchStatsPage> {
   late final _store = widget.store ?? WatchStatsStore.instance;
   late Future<WatchSummary> _summary;
   WatchPeriod _period = .week;
+  bool _current = true;
+  bool _dirty = false;
 
   @override
   void initState() {
@@ -40,12 +42,26 @@ class _WatchStatsPageState extends State<WatchStatsPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _current = ModalRoute.isCurrentOf(context) ?? true;
+    if (_current && _dirty) {
+      _dirty = false;
+      _summary = _store.summary(_period);
+    }
+  }
+
+  @override
   void dispose() {
     _store.revision.removeListener(_refresh);
     super.dispose();
   }
 
   void _refresh() {
+    if (!_current) {
+      _dirty = true;
+      return;
+    }
     final summary = _store.summary(_period);
     setState(() {
       _summary = summary;

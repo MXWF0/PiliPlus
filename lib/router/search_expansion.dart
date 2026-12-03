@@ -33,6 +33,70 @@ final class SearchExpansion {
   final hintKey = GlobalKey();
   final fieldKey = GlobalKey();
   final submitIconKey = GlobalKey();
+
+  static SearchExpansion? capture({
+    required BuildContext context,
+    required GlobalKey barKey,
+    required GlobalKey promptKey,
+    required GlobalKey iconKey,
+    required Color color,
+    required Color iconColor,
+    IconData iconData = Icons.search_outlined,
+    double? radius,
+    BorderSide? sourceBorder,
+  }) {
+    final overlay = Navigator.maybeOf(context)?.overlay?.context
+        .findRenderObject();
+    final bar = barKey.currentContext?.findRenderObject();
+    final prompt = promptKey.currentContext?.findRenderObject();
+    final icon = iconKey.currentContext?.findRenderObject();
+    if (overlay is! RenderBox ||
+        !overlay.attached ||
+        !overlay.hasSize ||
+        bar is! RenderBox ||
+        !bar.attached ||
+        !bar.hasSize ||
+        prompt is! RenderParagraph ||
+        !prompt.attached ||
+        !prompt.hasSize ||
+        icon is! RenderBox ||
+        !icon.attached ||
+        !icon.hasSize) {
+      return null;
+    }
+    final rect = MatrixUtils.transformRect(
+      bar.getTransformTo(overlay),
+      Offset.zero & bar.size,
+    );
+    if (!rect.isFinite ||
+        rect.isEmpty ||
+        rect.left < 0 ||
+        rect.top < 0 ||
+        rect.right > overlay.size.width ||
+        rect.bottom > overlay.size.height) {
+      return null;
+    }
+    final baseline = prompt.getDryBaseline(
+      prompt.constraints,
+      TextBaseline.alphabetic,
+    );
+    if (baseline == null) return null;
+    return SearchExpansion(
+      source: BorderRadius.circular(radius ?? rect.height / 2).toRRect(rect),
+      viewport: overlay.size,
+      color: color,
+      icon: icon.localToGlobal(Offset.zero, ancestor: overlay) & icon.size,
+      iconColor: iconColor,
+      iconData: iconData,
+      sourceBorder: sourceBorder,
+      prompt: (
+        span: prompt.text,
+        baseline: prompt.localToGlobal(Offset(0, baseline), ancestor: overlay),
+        width: prompt.size.width,
+        scaler: prompt.textScaler,
+      ),
+    );
+  }
 }
 
 class SearchExpansionTransitionsBuilder extends PageTransitionsBuilder {
@@ -92,10 +156,12 @@ class SearchExpansionTransitionsBuilder extends PageTransitionsBuilder {
     final theme = Theme.of(context);
     final surface = theme.canvasColor;
     final brightness = theme.brightness;
-    final viewport = route.navigator!.overlay!.context.findRenderObject()!;
+    final viewport = route.navigator?.overlay?.context.findRenderObject();
     final direction = Directionality.of(context);
     // Keyboard insets shrink page content independently of the window size.
-    if (MediaQuery.sizeOf(context) != expansion.viewport) {
+    if (viewport == null ||
+        !viewport.attached ||
+        MediaQuery.sizeOf(context) != expansion.viewport) {
       return FadeTransition(
         opacity: animation,
         child: ColoredBox(color: surface, child: child),
@@ -129,6 +195,8 @@ class SearchExpansionTransitionsBuilder extends PageTransitionsBuilder {
                             viewport,
                             direction,
                             brightness,
+                            theme.colorScheme.onSurface,
+                            theme.colorScheme.primary,
                             t,
                             progress,
                             clipper,
@@ -152,6 +220,8 @@ class _SearchHeaderPainter extends CustomPainter {
     this.viewport,
     this.direction,
     this.brightness,
+    this.inputColor,
+    this.submitColor,
     this.time,
     this.progress,
     this.clipper,
@@ -161,6 +231,8 @@ class _SearchHeaderPainter extends CustomPainter {
   final RenderObject viewport;
   final TextDirection direction;
   final Brightness brightness;
+  final Color inputColor;
+  final Color submitColor;
   final double time;
   final double progress;
   final _SearchPanelClipper clipper;
@@ -233,27 +305,30 @@ class _SearchHeaderPainter extends CustomPainter {
       tp.dispose();
     }
 
-    if (hint is RenderParagraph && hint.hasSize) {
+    final hintBaseline =
+        hint is RenderParagraph && hint.attached && hint.hasSize
+        ? hint.getDryBaseline(hint.constraints, TextBaseline.alphabetic)
+        : null;
+    if (hint is RenderParagraph && hintBaseline != null && viewport.attached) {
       final textProgress = clipper.staged
           ? const Interval(0, .79, curve: Curves.easeInOutCubic).transform(time)
           : progress;
       final targetBaseline = hint.localToGlobal(
         Offset(
           0,
-          hint.getDryBaseline(hint.constraints, TextBaseline.alphabetic)!,
+          hintBaseline,
         ),
         ancestor: viewport,
       );
       baseline = Offset.lerp(baseline, targetBaseline, textProgress)!;
       width += (hint.size.width - width) * textProgress;
-      final fieldContext = expansion.fieldKey.currentContext!;
-      final field = fieldContext.widget as TextField;
-      final input = field.controller!.text;
+      final field = expansion.fieldKey.currentWidget;
+      final input = field is TextField ? field.controller?.text ?? '' : '';
       final destination = input.isEmpty ? hint.text.toPlainText() : input;
       final changed = original != destination;
       final targetStyle = input.isNotEmpty && hint.text.style != null
           ? hint.text.style!.copyWith(
-              color: Theme.of(fieldContext).colorScheme.onSurface,
+              color: inputColor,
             )
           : hint.text.style;
       final style = TextStyle.lerp(
@@ -315,9 +390,16 @@ class _SearchHeaderPainter extends CustomPainter {
       tp.dispose();
     }
 
-    final iconContext = expansion.submitIconKey.currentContext;
-    final iconBox = iconContext?.findRenderObject();
-    if (clipper.staged && iconBox is RenderBox && iconBox.hasSize) {
+    final targetIcon = expansion.submitIconKey.currentContext
+        ?.findRenderObject();
+    final iconBox =
+        targetIcon is RenderBox &&
+            targetIcon.attached &&
+            targetIcon.hasSize &&
+            viewport.attached
+        ? targetIcon
+        : null;
+    if (clipper.staged && iconBox != null) {
       final travel = const Interval(
         .23,
         .88,
@@ -337,7 +419,7 @@ class _SearchHeaderPainter extends CustomPainter {
       );
       final color = Color.lerp(
         expansion.iconColor,
-        IconTheme.of(iconContext!).color ?? expansion.iconColor,
+        submitColor,
         travel,
       )!;
       final glyphMix = const Interval(.50, .76).transform(time);
@@ -360,7 +442,7 @@ class _SearchHeaderPainter extends CustomPainter {
       srcFade,
       scale: ui.lerpDouble(1.0, 0.85, 1.0 - srcFade)!,
     );
-    if (iconBox is RenderBox && iconBox.hasSize) {
+    if (iconBox != null) {
       final dstFade = const Interval(
         0.42,
         0.88,
@@ -368,12 +450,10 @@ class _SearchHeaderPainter extends CustomPainter {
       ).transform(time);
       final targetRect =
           iconBox.localToGlobal(Offset.zero, ancestor: viewport) & iconBox.size;
-      final targetColor =
-          IconTheme.of(iconContext!).color ?? expansion.iconColor;
       paintGlyph(
         Icons.search,
         targetRect,
-        targetColor,
+        submitColor,
         dstFade * painterOpacity,
         scale: ui.lerpDouble(0.85, 1.0, dstFade)!,
       );
@@ -382,7 +462,14 @@ class _SearchHeaderPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_SearchHeaderPainter oldDelegate) =>
-      time != oldDelegate.time || expansion != oldDelegate.expansion;
+      time != oldDelegate.time ||
+      expansion != oldDelegate.expansion ||
+      viewport != oldDelegate.viewport ||
+      direction != oldDelegate.direction ||
+      brightness != oldDelegate.brightness ||
+      inputColor != oldDelegate.inputColor ||
+      submitColor != oldDelegate.submitColor ||
+      clipper.staged != oldDelegate.clipper.staged;
 }
 
 class _SearchPanelClipper extends CustomClipper<RRect> {

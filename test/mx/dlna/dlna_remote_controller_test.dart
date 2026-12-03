@@ -11,6 +11,9 @@ class _Renderer extends DLNADevice {
   _Renderer() : super(DeviceInfo('http://192.168.0.2', '', '客厅电视', []));
 
   Future<String>? pendingPosition;
+  Future<String>? pendingSeek;
+  bool rejectOpen = false;
+  bool failStatus = false;
   int calls = 0;
   String? lastSeek;
   bool rejectSeek = false;
@@ -21,7 +24,7 @@ class _Renderer extends DLNADevice {
     String url, {
     String? title,
     PlayType type = VideoMime.any,
-  }) async => '';
+  }) async => rejectOpen ? '<Envelope><Fault/></Envelope>' : '';
 
   @override
   Future<String> play() async => '';
@@ -29,6 +32,7 @@ class _Renderer extends DLNADevice {
   @override
   Future<String> position() {
     calls++;
+    if (failStatus) return Future.value('');
     return pendingPosition ??
         Future.value(
           '<Response><RelTime>00:00:04</RelTime><TrackDuration>00:02:00</TrackDuration></Response>',
@@ -36,11 +40,13 @@ class _Renderer extends DLNADevice {
   }
 
   @override
-  Future<String> getTransportInfo() async =>
-      '<CurrentTransportState>${paused ? 'PAUSED_PLAYBACK' : 'PLAYING'}</CurrentTransportState>';
+  Future<String> getTransportInfo() async => failStatus
+      ? ''
+      : '<CurrentTransportState>${paused ? 'PAUSED_PLAYBACK' : 'PLAYING'}</CurrentTransportState>';
 
   @override
-  Future<String> getVolume() async => '<CurrentVolume>38</CurrentVolume>';
+  Future<String> getVolume() async =>
+      failStatus ? '' : '<CurrentVolume>38</CurrentVolume>';
 
   @override
   Future<String> getMute() async => '<CurrentMute>0</CurrentMute>';
@@ -48,6 +54,7 @@ class _Renderer extends DLNADevice {
   @override
   Future<String> seek(String sk) async {
     lastSeek = sk;
+    if (pendingSeek case final pending?) return pending;
     return rejectSeek ? '<Envelope><Fault/></Envelope>' : '';
   }
 
@@ -63,6 +70,63 @@ const _request = DlnaCastRequest(
 );
 
 void main() {
+  testWidgets(
+    'source change recovers initial connection and resumes backed-off polling',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(.resumed);
+      final device = _Renderer()..rejectOpen = true;
+      final remote = DlnaRemoteController(
+        device,
+        DlnaCastRequest(
+          media: _request.media,
+          resolve: (_, _) async =>
+              (url: 'https://example.com/next', title: '下一集'),
+        ),
+      );
+      addTearDown(remote.dispose);
+      await remote.connect();
+      expect(device.calls, 0);
+      expect(remote.error, '无法开始投屏');
+      device
+        ..rejectOpen = false
+        ..failStatus = true;
+      await remote.changeSource(episode: 2);
+      expect(device.calls, 1);
+      expect(remote.error, '暂时无法读取设备状态');
+      await tester.pump(const Duration(seconds: 1));
+      expect(device.calls, 1);
+      await tester.pump(const Duration(seconds: 1));
+      expect(device.calls, 2);
+      device.failStatus = false;
+      await tester.pump(const Duration(seconds: 3));
+      expect(device.calls, 2);
+      await tester.pump(const Duration(seconds: 1));
+      expect(device.calls, 3);
+      expect(remote.error, isNull);
+    },
+  );
+
+  test(
+    'busy commands preserve an in-flight draft and ignore unresolved sources',
+    () async {
+      final device = _Renderer();
+      final remote = DlnaRemoteController(device, _request);
+      addTearDown(remote.dispose);
+      await remote.poll();
+      await remote.changeSource(quality: 80);
+      expect(remote.quality, isNull);
+      final seek = Completer<String>();
+      device.pendingSeek = seek.future;
+      final first = remote.seek(const Duration(seconds: 30));
+      await remote.seek(const Duration(seconds: 60));
+      await remote.setVolume(90);
+      expect(remote.shownPosition.inSeconds, 30);
+      expect(remote.shownVolume, 38);
+      seek.complete('');
+      await first;
+      expect(remote.position.inSeconds, 30);
+    },
+  );
   test('reads prefixed SOAP fields and tolerates malformed optional responses', () {
     final snapshot = DlnaStatusXml.read(
       position:

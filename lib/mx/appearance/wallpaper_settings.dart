@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:PiliPlus/mx/appearance/main_wallpaper.dart';
@@ -44,6 +45,8 @@ class _WallpaperSettingsState extends State<WallpaperSettings> {
       _error = '无法保存背景：${error.osError?.message ?? error.message}';
     } on PlatformException catch (error) {
       _error = '无法选择图片：${error.message ?? error.code}';
+    } on Exception catch (error) {
+      _error = '无法更改背景：$error';
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -52,6 +55,10 @@ class _WallpaperSettingsState extends State<WallpaperSettings> {
   @override
   Widget build(BuildContext context) {
     final colors = ColorScheme.of(context);
+    final previewWidth =
+        (math.min(420.0, math.max(1.0, MediaQuery.sizeOf(context).width - 80)) *
+                MediaQuery.devicePixelRatioOf(context))
+            .ceil();
     return PopScope(
       canPop: !_busy,
       child: ValueListenableBuilder(
@@ -70,7 +77,11 @@ class _WallpaperSettingsState extends State<WallpaperSettings> {
                   borderRadius: const .all(Radius.circular(12)),
                   child: AspectRatio(
                     aspectRatio: 16 / 9,
-                    child: MainWallpaperImage(file: file),
+                    child: MainWallpaperImage(
+                      file: file,
+                      cacheWidth: previewWidth,
+                      cacheHeight: (previewWidth * 9 / 16).ceil(),
+                    ),
                   ),
                 ),
               if (_busy) const LinearProgressIndicator(),

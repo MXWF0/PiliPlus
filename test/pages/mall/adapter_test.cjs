@@ -1,8 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const {JSDOM, VirtualConsole} = require('E:/codex/tools/mall-dom-tests/node_modules/jsdom');
-const source = fs.readFileSync('assets/mall/adapter.js', 'utf8');
+const {JSDOM, VirtualConsole} = require('jsdom');
+const adapterSource = fs.readFileSync('assets/mall/adapter.js', 'utf8');
+const token = 'fixture-session-token';
+const source = `(() => { const piliMallBridgeToken = '${token}';\n${adapterSource}\n})();`;
 const navigation = '<div class="tab"><i class="icon-index"></i>商城</div><div class="tab"><i class="icon-category"></i>分类</div><div class="tab"><i class="icon-cart"></i>购物车</div><div class="tab"><i class="icon-order"></i>我的</div>';
 
 function page(html = '', url = 'https://mall.bilibili.com/') {
@@ -89,7 +91,7 @@ test('generic landing reports the confirmed family before hiding its matching he
   window.eval(source);
   window.__piliMallAdapter.update({width:400,bottom:0,theme:{'color-scheme':'dark'},homeStyle:'/* theme */'});
   await frame(window);
-  assert.deepEqual(calls, [['piliMallPageFamily',window.location.href,'address']]);
+  assert.deepEqual(calls, [['piliMallPageFamily',token,window.location.href,'address']]);
   assert(window.document.body.hasAttribute('data-pp-scroll'));
   assert(window.document.querySelector('.scroll-view-content').hasAttribute('data-pp-scroll'));
   const header = window.document.querySelector('.head');
@@ -101,7 +103,7 @@ test('generic landing reports the confirmed family before hiding its matching he
   header.querySelector('.title').firstChild.data = '其他页面';
   await frame(window);
   assert(!header.hasAttribute('data-pp-shell-header'));
-  assert.equal(calls.at(-1)[2], '');
+  assert.equal(calls.at(-1)[3], '');
   header.querySelector('.title').firstChild.data = '地址管理';
   await frame(window);
   assert(header.hasAttribute('data-pp-shell-header'));
@@ -143,7 +145,7 @@ test('dark core surfaces resolve the four token layers and retain official trans
       styles:[['#card','backgroundColor','rgb(34, 38, 38)'],['#field','backgroundColor','rgb(52, 56, 56)'],['#buy','backgroundColor','rgb(240, 90, 120)']],
     },
     {
-      url:'/neul-next/index.html?page=flow_searchResult', family:'search',
+      url:'/neul-next/index.html?page=FLOW_SearchRESULT', family:'search',
       html:'<div class="search-result-wrap"><div class="header-sticky"><div class="header-wrap"></div></div><div class="filter-wrap"></div></div><div class="franky-popup_box is-bottom" style="position:fixed"><div class="filter-board"><input id="field"><div class="option-list"><span id="active" class="item active">现货</span></div><div class="bottom-btn-group"></div></div></div>',
       styles:[['#field','backgroundColor','rgb(52, 56, 56)'],['#active','color','rgb(167, 219, 194)']],
     },
@@ -174,7 +176,7 @@ test('page scrolling reports user movement and excludes a SKU popup', async () =
   const dom = page('<div id="app"><div class="header"><div class="search-input"></div></div><div class="category-main"><div class="category-part-container"></div></div><div class="franky-popup_box"><div class="scroll-view-content"></div></div></div>', 'https://mall.bilibili.com/category.html');
   const calls = [];
   dom.window.innerWidth = 400;
-  dom.window.flutter_inappwebview = {callHandler:(name,data)=>calls.push({name,data})};
+  dom.window.flutter_inappwebview = {callHandler:(name,token,href,data)=>calls.push({name,token,href,data})};
   dom.window.eval(source);
   dom.window.__piliMallAdapter.update({width:400,bottom:0,scrollEnabled:true,theme:{surface:'#fff'},homeStyle:'/* theme */'});
   await frame(dom.window);
@@ -187,6 +189,8 @@ test('page scrolling reports user movement and excludes a SKU popup', async () =
   target.dispatchEvent(new dom.window.Event('scroll'));
   await frame(dom.window);
   assert.equal(calls[0].data.delta,65);
+  assert.equal(calls[0].token,token);
+  assert.equal(calls[0].href,dom.window.location.href);
   target.scrollTop = 0;
   target.dispatchEvent(new dom.window.Event('scroll'));
   const popup = dom.window.document.querySelector('.franky-popup_box .scroll-view-content');
@@ -204,7 +208,7 @@ test('a short nested scroll reports its displacement before settling', async () 
   const {window} = dom;
   const calls = [];
   window.innerWidth = 400;
-  window.flutter_inappwebview = {callHandler:(_, data) => calls.push({...data})};
+  window.flutter_inappwebview = {callHandler:(_, _token, _href, data) => calls.push({...data})};
   window.eval(source);
   window.__piliMallAdapter.update({width:400,bottom:0,scrollEnabled:true,theme:{surface:'#fff'},homeStyle:'/* theme */'});
   await frame(window);
@@ -227,7 +231,7 @@ test('native pointer cancellation allows a reversal in the same scroller; releas
   const {window} = dom;
   const calls = [];
   window.innerWidth = 400;
-  window.flutter_inappwebview = {callHandler:(_, data) => calls.push({...data})};
+  window.flutter_inappwebview = {callHandler:(_, _token, _href, data) => calls.push({...data})};
   window.eval(source);
   window.__piliMallAdapter.update({width:400,bottom:0,scrollEnabled:true,theme:{surface:'#fff'},homeStyle:'/* theme */'});
   await frame(window);

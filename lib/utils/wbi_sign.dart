@@ -4,13 +4,14 @@
 // import axios from 'axios'
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:PiliPlus/http/api.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
-import 'package:PiliPlus/utils/utils.dart';
 import 'package:crypto/crypto.dart';
+import 'package:dio/dio.dart';
 import 'package:hive_ce/hive.dart';
 
 abstract final class WbiSign {
@@ -50,6 +51,7 @@ abstract final class WbiSign {
     41,
     13,
   ];
+  static final _minKeyLength = _mixinKeyEncTab.reduce(math.max) + 1;
 
   static Future<String>? _future;
   static DateTime? _requestDate;
@@ -61,6 +63,7 @@ abstract final class WbiSign {
 
   // 为请求参数进行 wbi 签名
   static void encWbi(Map<String, Object> params, String mixinKey) {
+    params.remove('w_rid');
     params['wts'] = DateTime.now().millisecondsSinceEpoch ~/ 1000;
     // 按照 key 重排参数
     final List<String> keys = params.keys.toList()..sort();
@@ -82,10 +85,11 @@ abstract final class WbiSign {
         'wbi_img': {'img_url': final String image, 'sub_url': final String sub},
       },
     }) {
-      final key =
-          Utils.getFileName(image, fileExt: false) +
-          Utils.getFileName(sub, fileExt: false);
-      if (key.length < _mixinKeyEncTab.length) return '';
+      final imageKey = _keyFromUrl(image);
+      final subKey = _keyFromUrl(sub);
+      if (imageKey.isEmpty || subKey.isEmpty) return '';
+      final key = imageKey + subKey;
+      if (key.length < _minKeyLength) return '';
       final mixinKey = getMixinKey(key);
       if (_requestDate == date) {
         await _localCache.putAll({
@@ -99,8 +103,27 @@ abstract final class WbiSign {
     }
   }
 
-  static bool isSameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
+  static String _keyFromUrl(String value) {
+    final uri = Uri.tryParse(value);
+    if (uri == null ||
+        (uri.scheme != 'https' && uri.scheme != 'http') ||
+        uri.host.isEmpty ||
+        uri.pathSegments.isEmpty) {
+      return '';
+    }
+    final file = uri.pathSegments.last;
+    final dot = file.lastIndexOf('.');
+    return dot == -1 ? file : file.substring(0, dot);
+  }
+
+  static bool isSameDay(DateTime a, DateTime b) {
+    const beijingOffset = Duration(hours: 8);
+    final first = a.toUtc().add(beijingOffset);
+    final second = b.toUtc().add(beijingOffset);
+    return first.year == second.year &&
+        first.month == second.month &&
+        first.day == second.day;
+  }
 
   static FutureOr<String> getWbiKeys() {
     final nowDate = DateTime.now();
@@ -121,10 +144,19 @@ abstract final class WbiSign {
   }
 
   static Future<Map<String, Object>> makSign(
-    Map<String, Object> params,
-  ) async {
+    Map<String, Object> params, {
+    CancelToken? cancelToken,
+  }) async {
     // params 为需要加密的请求参数
-    final String mixinKey = await getWbiKeys();
+    if (cancelToken?.isCancelled == true) throw cancelToken!.cancelError!;
+    final keys = getWbiKeys();
+    // The key request is shared by callers, so only cancel this caller's wait.
+    final mixinKey = keys is Future<String> && cancelToken != null
+        ? await Future.any([
+            keys,
+            cancelToken.whenCancel.then<String>((error) => throw error),
+          ])
+        : await keys;
     encWbi(params, mixinKey);
     return params;
   }

@@ -19,6 +19,31 @@ void main() {
   setUp(() => GStorage.setting.clear());
   tearDownAll(Hive.close);
 
+  test(
+    'saved defaults and reset use the same visibility and platform choices',
+    () {
+      expect(FullscreenPanelConfig.bottom.isVisible(.superResolution), isFalse);
+      expect(FullscreenPanelConfig.bottom.isVisible(.aiTranslate), isFalse);
+      expect(FullscreenPanelConfig.quick.isVisible(.background), isFalse);
+      expect(
+        FullscreenQuickAction.rotateLeft.supported(desktop: false),
+        isFalse,
+      );
+      expect(
+        FullscreenQuickAction.rotateRight.supported(desktop: true),
+        isTrue,
+      );
+      expect(
+        FullscreenQuickAction.background.supported(desktop: true),
+        isFalse,
+      );
+      expect(
+        FullscreenQuickAction.background.supported(desktop: false),
+        isTrue,
+      );
+    },
+  );
+
   test('invalid entries fall back and future controls receive defaults', () {
     final config = FullscreenPanelConfig.decode(fullscreenRightControls, {
       'unknown': true,
@@ -194,21 +219,28 @@ void main() {
   testWidgets('editor reorders on tap and restores both groups', (
     tester,
   ) async {
+    final quick = FullscreenPanelConfig.quick..setVisible(.background, true);
+    await GStorage.putSetting(
+      SettingBoxKey.fullscreenQuickActions,
+      quick.encode(),
+    );
     await tester.pumpWidget(
       const MaterialApp(home: Scaffold(body: FullscreenPanelEditor())),
     );
-    await tester.tap(find.byTooltip('上移播放时间'));
+    await tester.tap(find.byTooltip('下移播放时间'));
     await tester.pumpAndSettle();
     expect(
       FullscreenPanelConfig.bottom.order(fullscreenLeftControls).first,
-      BottomControlType.time,
+      BottomControlType.playOrPause,
     );
     await tester.scrollUntilVisible(find.text('恢复默认'), 350);
     await tester.tap(find.text('恢复默认'));
     await tester.pumpAndSettle();
     expect(
       FullscreenPanelConfig.bottom.order(fullscreenLeftControls),
-      fullscreenLeftControls,
+      <BottomControlType>[.time, .playOrPause, .pre, .next],
     );
+    expect(FullscreenPanelConfig.bottom.isVisible(.aiTranslate), isFalse);
+    expect(FullscreenPanelConfig.quick.isVisible(.background), isFalse);
   });
 }

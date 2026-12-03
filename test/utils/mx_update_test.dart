@@ -1,5 +1,6 @@
 import 'package:PiliPlus/http/api.dart';
 import 'package:PiliPlus/utils/update.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Map<String, dynamic> _release(
@@ -24,6 +25,36 @@ Map<String, String> _asset(
 };
 
 void main() {
+  test(
+    'offline release lookup preserves the transport error before parsing',
+    () async {
+      final dio = Dio();
+      addTearDown(() => dio.close(force: true));
+      dio.interceptors.add(
+        InterceptorsWrapper(
+          onRequest: (options, handler) {
+            handler.reject(
+              DioException.connectionError(
+                requestOptions: options,
+                reason: 'offline',
+              ),
+            );
+          },
+        ),
+      );
+      await expectLater(
+        Update.fetchMxRelease(dio),
+        throwsA(
+          isA<DioException>().having(
+            (e) => e.type,
+            'type',
+            DioExceptionType.connectionError,
+          ),
+        ),
+      );
+    },
+  );
+
   test('automatic update source is the MX fork', () {
     expect(
       Api.mxReleases,
@@ -72,6 +103,81 @@ void main() {
         _release('v2.3.0-MX', [asset]),
       ], currentVersion: '2.2.1'),
       isNotNull,
+    );
+  });
+
+  test('unknown local build and newer local versions suppress updates', () {
+    final asset = _asset('PiliPlus_MX_2.3.1-MX.apk');
+    final releases = [
+      _release('V2.3.1-mX+5620', [asset]),
+    ];
+    for (final installed in ['SNAPSHOT', '2.4.0-beta.2', 'V2.3.2-mx+5621']) {
+      expect(
+        Update.latestMxRelease(releases, currentVersion: installed),
+        isNull,
+      );
+    }
+    expect(
+      Update.latestMxRelease(releases, currentVersion: 'V2.3.0-Mx+5619'),
+      isNotNull,
+    );
+  });
+
+  test('rejects traversing and escaped-separator download paths', () {
+    final asset = _asset('PiliPlus_MX_2.3.1.apk');
+    final invalid = [
+      for (final tail in [
+        '../outside.apk',
+        '%2e%2e/outside.apk',
+        'v-test/%2F..%2Foutside.apk',
+        'v-test/%5C..%5Coutside.apk',
+      ])
+        {
+          ...asset,
+          'browser_download_url':
+              'https://github.com/MXWF0/PiliPlus/releases/download/$tail',
+        },
+    ];
+    final release = Update.latestMxRelease(
+      [
+        _release('v2.3.1', [asset, ...invalid]),
+      ],
+      currentVersion: '2.3.0',
+    );
+    expect(release?['assets'], [asset]);
+  });
+
+  test('checks all Android ABIs and matches desktop assets without case sensitivity', () {
+    final fallback = _asset('PiliPlus_MX_2.3.1-MX_5620_ARMEABI-V7A.APK');
+    final universal = _asset('PiliPlus_MX_2.3.1-MX.apk');
+    final desktop = _asset('PiliPlus_MX_Windows_X64.ZIP');
+    expect(
+      Update.matchingAsset(
+        [universal, fallback],
+        platform: 'android',
+        supportedAbis: ['arm64-v8a', 'armeabi-v7a'],
+      ),
+      fallback,
+    );
+    expect(
+      Update.matchingAsset(
+        [universal],
+        platform: 'android',
+        supportedAbis: ['arm64-v8a'],
+      ),
+      universal,
+    );
+    expect(
+      Update.matchingAsset([desktop], platform: 'windows', ext: 'zip'),
+      desktop,
+    );
+    expect(
+      Update.matchingAsset(
+        [_asset('PiliPlus_MX_2.3.1_x86_64.apk')],
+        platform: 'android',
+        supportedAbis: ['x86'],
+      ),
+      isNull,
     );
   });
 }

@@ -15,7 +15,11 @@ class WatchStatsStore {
 
   static final instance = WatchStatsStore();
   static const boxName = 'watchStats';
-  static Future<Box<dynamic>> _openLocal() => Hive.openBox(boxName);
+  static Future<Box<dynamic>> _openLocal() => Hive.openBox(
+    boxName,
+    compactionStrategy: (entries, deleted) =>
+        deleted >= 128 && deleted >= entries,
+  );
 
   final Future<Box<dynamic>> Function() _open;
   final DateTime Function() _now;
@@ -135,12 +139,13 @@ class WatchStatsStore {
           if (key is! String) continue;
           if (key.startsWith('day:')) {
             if (WatchDay.read(entry.value) case final day?
-                when !day.date.isBefore(cutoff)) {
+                when !day.date.isBefore(cutoff) && !day.date.isAfter(today)) {
               days.add(day);
             }
           } else if (key.startsWith('view:')) {
             if (WatchRecord.read(entry.value) case final record?
-                when !record.time.isBefore(cutoff)) {
+                when !record.time.isBefore(cutoff) &&
+                    !watchDay(record.time).isAfter(today)) {
               records.add(record);
             }
           }
@@ -164,6 +169,12 @@ class WatchStatsStore {
       revision.value++;
     });
   }
+
+  Future<void> compact() => _lock.synchronized(() async {
+    if (Hive.isBoxOpen(boxName) || await Hive.boxExists(boxName)) {
+      await (await _open()).compact();
+    }
+  });
 
   Future<void> close() => _lock.synchronized(() async {
     if (Hive.isBoxOpen(boxName)) await Hive.box(boxName).close();

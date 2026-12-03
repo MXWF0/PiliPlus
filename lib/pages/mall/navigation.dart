@@ -20,7 +20,8 @@ enum MallDestination {
       '/' || '/index.html' => home,
       '/category.html' => category,
       '/cart.html' => cart,
-      '/neul/index.html' => switch (uri.queryParameters['page']) {
+      '/neul/index.html' => switch (uri.queryParameters['page']
+          ?.toLowerCase()) {
         'mall_cart' => cart,
         'box_me' => account,
         _ => null,
@@ -78,6 +79,11 @@ enum MallPageKind {
 }
 
 abstract final class MallNavigation {
+  static const adapterHosts = {'mall.bilibili.com', 'show.bilibili.com'};
+
+  static bool isAdapterOrigin(Uri uri) =>
+      isOfficial(uri) && adapterHosts.contains(uri.host);
+
   static const maxSecondaryDepth = 2;
   static final ticketOrders = Uri.parse(
     MallTicketDestination.electronicTicket.url,
@@ -247,7 +253,8 @@ abstract final class MallNavigation {
       uri.queryParameters['itemsId']?.isNotEmpty == true &&
       (uri.path == '/detail.html' ||
           (uri.path == '/neul-next/detailuniversal/detail.html' &&
-              uri.queryParameters['page'] == 'detailuniversal_detail'));
+              uri.queryParameters['page']?.toLowerCase() ==
+                  'detailuniversal_detail'));
 
   static bool isOfficial(Uri uri) =>
       uri.scheme == 'https' &&

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:PiliPlus/build_config.dart';
@@ -11,6 +12,8 @@ import 'package:PiliPlus/common/widgets/scale_app.dart';
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/models/common/theme/theme_color_type.dart';
+import 'package:PiliPlus/mx/player/android_pip.dart';
+import 'package:PiliPlus/mx/share/shared_video.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/router/app_pages.dart';
 import 'package:PiliPlus/router/layered_page_transition.dart';
@@ -77,11 +80,6 @@ Future<void> _initDownPath() async {
     } else {
       downloadPath = defDownloadPath;
     }
-  } else if (Platform.isAndroid) {
-    final externalStorageDirPath = (await getExternalStorageDirectory())?.path;
-    downloadPath = externalStorageDirPath != null
-        ? path.join(externalStorageDirPath, PathUtils.downloadDir)
-        : defDownloadPath;
   } else {
     downloadPath = defDownloadPath;
   }
@@ -109,11 +107,16 @@ void main() async {
     ..lazyPut(AccountService.new)
     ..lazyPut(DownloadService.new);
   HttpOverrides.global = _CustomHttpOverrides();
+  if (Platform.isAndroid) {
+    Request();
+    Request.setCookie();
+    SharedVideo.install();
+  }
 
-  final logFile = Pref.enableLog ? JsonFileHandler.init() : null;
+  final enableLog = Pref.enableLog;
   if (Platform.isAndroid) MaxScreenSize.init();
   await Future.wait([
-    _initDownPath(),
+    if (!Platform.isAndroid) _initDownPath(),
     CacheManager.ensureInitialized(),
     ?FontUtils.init(),
     if (Pref.dynamicColor) MyApp.initPlatformState(),
@@ -133,8 +136,10 @@ void main() async {
     );
   }
 
-  Request();
-  Request.setCookie();
+  if (!Platform.isAndroid) {
+    Request();
+    Request.setCookie();
+  }
 
   SmartDialog.config.toast = SmartConfigToast(displayType: .onlyRefresh);
 
@@ -150,25 +155,12 @@ void main() async {
         systemNavigationBarContrastEnforced: false,
       ),
     );
-    if (Platform.isAndroid) {
-      FlutterDisplayMode.supported.then((mode) {
-        final String? storageDisplay = GStorage.setting.get(
-          SettingBoxKey.displayMode,
-        );
-        DisplayMode? displayMode;
-        if (storageDisplay != null) {
-          displayMode = mode.firstWhereOrNull(
-            (e) => e.toString() == storageDisplay,
-          );
-        }
-        FlutterDisplayMode.setPreferredMode(displayMode ?? DisplayMode.auto);
-      });
-    } else {
+    if (!Platform.isAndroid) {
       ScreenBrightnessPlatform.instance.setAutoReset(false);
     }
   }
 
-  if (logFile != null) {
+  if (enableLog) {
     // 异常捕获 logo记录
     final customParameters = {
       'Build Time': DateFormatUtils.format(
@@ -179,10 +171,8 @@ void main() async {
       'MPV Api Version':
           '${NativePlayer.apiVersion >> 16}.${NativePlayer.apiVersion & 0xFFFF}',
     };
-    final fileHandler = await logFile;
-
     Catcher2(
-      [?fileHandler, const ConsoleHandler()],
+      [JsonFileHandler(), const ConsoleHandler()],
       const MyApp(),
       logger: logger,
       customParameters: customParameters,
@@ -191,6 +181,11 @@ void main() async {
     runApp(const MyApp());
   }
   WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (Platform.isAndroid) {
+      AndroidPipVideoBounds.installActions();
+      unawaited(PathUtils.androidDownloadPath);
+      unawaited(_restoreAndroidDisplayMode());
+    }
     RequestUtils.syncHistoryStatus();
   });
 
@@ -222,6 +217,13 @@ void main() async {
       }
     }
   }
+}
+
+Future<void> _restoreAndroidDisplayMode() async {
+  final modes = await FlutterDisplayMode.supported;
+  final String? preferred = GStorage.setting.get(SettingBoxKey.displayMode);
+  final mode = modes.firstWhereOrNull((mode) => mode.toString() == preferred);
+  await FlutterDisplayMode.setPreferredMode(mode ?? DisplayMode.auto);
 }
 
 KeyEventResult _onKeyEvent(KeyEvent event) {

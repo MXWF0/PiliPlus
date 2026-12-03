@@ -63,7 +63,7 @@ class _DynamicsTabPageState extends State<DynamicsTabPage>
             padding: EdgeInsets.only(
               top: dynamicsController.upPanelPosition == UpPanelPosition.top
                   ? 0
-                  : MediaQuery.paddingOf(context).top + 50,
+                  : MediaQuery.paddingOf(context).top,
               bottom: 100,
             ),
             sliver: buildPage(

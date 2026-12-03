@@ -56,6 +56,7 @@ abstract final class SponsorBlock {
   static Future<LoadingState<List<SegmentItemModel>>> getSkipSegments({
     required String bvid,
     required int cid,
+    CancelToken? cancelToken,
   }) async {
     final res = await Request().get(
       _api(SponsorBlockApi.skipSegments),
@@ -64,6 +65,7 @@ abstract final class SponsorBlock {
         'cid': cid,
       },
       options: options,
+      cancelToken: cancelToken,
     );
 
     if (res.statusCode == 200) {

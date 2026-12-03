@@ -78,7 +78,24 @@ class _RcmdPageState extends State<RcmdPage>
         ),
       );
     }
-    return child;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        child,
+        Positioned(
+          right: 16,
+          bottom: 92,
+          child: Obx(
+            () => controller.hasFreshRecommendations
+                ? ActionChip(
+                    label: const Text('有新推荐'),
+                    onPressed: controller.showFreshRecommendations,
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ),
+      ],
+    );
   }
 
   SliverGridDelegateWithExtentAndRatio get gridDelegate =>
@@ -130,6 +147,7 @@ class _RcmdPageState extends State<RcmdPage>
                 ? index - 1
                 : index;
             return VideoCardV(
+              isHomeFeed: true,
               coverMotion: true,
               videoItem: response[actualIndex],
               onRemove: () {
@@ -144,6 +162,7 @@ class _RcmdPageState extends State<RcmdPage>
             );
           } else {
             return VideoCardV(
+              isHomeFeed: true,
               coverMotion: true,
               videoItem: response[index],
               onRemove: () => controller.loadingState

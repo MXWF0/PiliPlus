@@ -94,7 +94,11 @@ abstract class CommonPageState<T extends StatefulWidget> extends State<T>
     final metrics = notification.metrics;
     if (metrics.axis == .horizontal) return false;
 
-    final intent = _scrollIntent.update(notification);
+    // A drag can be consumed entirely by collapsing the toolbar while the
+    // padded page remains at zero. Finish with the user's accepted direction.
+    final intent = notification is ScrollEndNotification && needsCorrection
+        ? _scrollIntent.finish(atTop: false)
+        : _scrollIntent.update(notification);
     if (notification is ScrollStartNotification) {
       if (_mainController.bottomBarSettling.value) {
         if (_mainController.bottomNavVisibility.value case final visibility?) {
@@ -105,10 +109,13 @@ abstract class CommonPageState<T extends StatefulWidget> extends State<T>
     }
     if (notification is ScrollEndNotification) {
       _mainController.bottomBarSettling.value = true;
+      final offset = _barOffset!.value;
       _barOffset!.value = ScrollVisibility.settledOffset(
-        _barOffset!.value,
+        offset,
         Style.topBarHeight,
-        intent,
+        metrics.extentBefore == 0 && (intent != .reverse || offset == 0)
+            ? .forward
+            : intent,
       );
     }
     if (notification is ScrollUpdateNotification) {
